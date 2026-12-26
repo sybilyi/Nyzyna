@@ -402,24 +402,27 @@ public:
             g.drawRoundedRectangle (slot, 2.5f, 0.8f);
         }
 
-        const Equaliser::Curve curve (Chain::eqParams (shown), 96000.0);
-        juce::Path line;
-        for (int i = 0; i <= 400; ++i)
-        {
-            const double hz = 20.0 * std::pow (1000.0, i / 400.0);
-            const float y = yOf ((float) juce::jlimit (-60.0, 24.0, curve.db (hz)));
-            if (i == 0) line.startNewSubPath (xOf (hz), y); else line.lineTo (xOf (hz), y);
-        }
+        // The bright line belongs to the faders and meets every one of them. What HPF and LPF make of it is a second, quiet line.
+        const auto sound = Chain::eqParams (shown);
+        auto bands = sound;
+        bands.hpf = Equaliser::Params().hpf;
+        bands.lpf = Equaliser::Params().lpf;
+        const juce::Path line = trace (bands), heard = trace (sound);
         {
             const juce::Graphics::ScopedSaveState save (g);
             g.reduceClipRegion (card.reduced (2.0f).getSmallestIntegerContainer());
-            juce::Path area (line);
+            juce::Path area (heard);
             area.lineTo (xOf (20000.0), yOf (0.0f));
             area.lineTo (xOf (20.0), yOf (0.0f));
             area.closeSubPath();
             const auto c = ctx.session.on (Pid::eqOn) ? colour::lamp : colour::dim;
             g.setColour (c.withAlpha (0.10f));
             g.fillPath (area);
+            if (! (sound == bands))
+            {
+                g.setColour (colour::dim);
+                g.strokePath (heard, juce::PathStrokeType (1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            }
             g.setColour (c);
             g.strokePath (line, juce::PathStrokeType (2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
@@ -475,6 +478,19 @@ private:
                         + h * t * u * (u * axis.slope[i] - t * axis.slope[i + 1]));
     }
     static float yOf (float db) { return kMiddle - 0.5f * kTravel * db / 12.0f; }
+
+    static juce::Path trace (const Equaliser::Params& p)
+    {
+        const Equaliser::Curve curve (p, 96000.0);
+        juce::Path line;
+        for (int i = 0; i <= 400; ++i)
+        {
+            const double hz = 20.0 * std::pow (1000.0, i / 400.0);
+            const float y = yOf ((float) juce::jlimit (-60.0, 24.0, curve.db (hz)));
+            if (i == 0) line.startNewSubPath (xOf (hz), y); else line.lineTo (xOf (hz), y);
+        }
+        return line;
+    }
 
     Context& ctx;
     PillSwitch on;

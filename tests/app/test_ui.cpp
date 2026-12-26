@@ -423,6 +423,56 @@ TEST (tubes_of_a_running_amp_are_lit_at_once)
     CHECK_MSG (std::abs (hotAgain - hot) < 0.03 * all, "as bright as before");
 }
 
+TEST (equaliser_line_meets_every_fader)
+{
+    App app;
+    Window w (app);
+    w.editor->setWindowSize (2);
+    w.editor->showSection (3);
+    const float setting[] { 12.0f, -11.1f, 12.0f, -11.7f, 12.0f, -10.8f, 7.0f, -4.0f, 9.0f }; // the first six from a screenshot of a player
+    for (int i = 0; i < 9; ++i)
+        app.session.set (Pid::eq9b1 + i, setting[i]);
+    juce::Image before;
+    for (const auto& [hpf, lpf] : { std::pair { 20.0f, 20000.0f }, { 34.0f, 20000.0f }, { 120.0f, 3000.0f } })
+    {
+        app.session.set (Pid::eqHpf, hpf);
+        app.session.set (Pid::eqLpf, lpf);
+        w.frames (3);
+        w.save ("eq_cuts_" + juce::String (juce::roundToInt (hpf)));
+        std::vector<juce::Component*> caps; // they hide the line
+        std::function<void (juce::Component&)> look = [&] (juce::Component& c)
+        {
+            if (auto* k = dynamic_cast<ui::Control*> (&c); k != nullptr && k->pid() >= Pid::eq9b1 && k->pid() < Pid::eq9b1 + 9)
+                caps.push_back (&c);
+            for (auto* child : c.getChildren())
+                look (*child);
+        };
+        look (*w.editor);
+        CHECK (caps.size() == 9);
+        for (auto* c : caps)
+            c->setVisible (false);
+        const auto image = w.editor->createComponentSnapshot (w.editor->getLocalBounds(), true, 1.0f);
+        for (auto* c : caps)
+            c->setVisible (true);
+        for (int i = 0; i < 9; ++i)
+        {
+            const int x = 172 + 107 * i;
+            double sum = 0.0, weight = 0.0;
+            for (int y = ui::kStageTop + 70; y < ui::kStageTop + 420; ++y)
+                if (const auto p = image.getPixelAt (x, y); std::abs (p.getRed() - ui::colour::lamp.getRed()) < 40 && std::abs (p.getGreen() - ui::colour::lamp.getGreen()) < 40)
+                {
+                    sum += y + 0.5;
+                    weight += 1.0;
+                }
+            const double there = weight > 0.0 ? sum / weight - ui::kStageTop : 0.0, fader = 246.0 - 128.0 * setting[i] / 12.0;
+            CHECK_MSG (std::abs (there - fader) < 2.0, "HPF " << hpf << ", band " << i + 1 << ": line at " << there << ", fader at " << fader);
+        }
+        if (before.isValid())
+            CHECK_MSG (difference (before, image) > 20000, "the cuts are still to be seen");
+        before = image;
+    }
+}
+
 TEST (every_control_has_a_name)
 {
     App app;
