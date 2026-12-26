@@ -453,11 +453,66 @@ private:
     Context& ctx;
 };
 
+/** The grip in the bottom right corner: the window follows the mouse and keeps its shape.
+    A window that changes its size sends mouse events by itself. So these only say what is wanted, tick() does it. */
+class Corner final : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit Corner (Editor& e) : editor (e)
+    {
+        setTitle ("Window corner");
+        setTooltip ("Drag to change the window size");
+        setMouseCursor (juce::MouseCursor::BottomRightCornerResizeCursor);
+        setRepaintsOnMouseActivity (true);
+    }
+    ~Corner() override { release(); }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto r = getLocalBounds().toFloat().reduced (5.0f);
+        g.setColour (isMouseOverOrDragging() ? colour::ink : colour::dim);
+        for (const float part : { 1.0f, 0.62f, 0.24f })
+            g.drawLine ({ r.getRight() - part * r.getWidth(), r.getBottom(), r.getRight(), r.getBottom() - part * r.getHeight() }, 1.6f);
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        dragging = true;
+        wanted = editor.getScale();
+        grip = juce::Point<int> (editor.getWidth(), editor.getHeight()).toFloat() - at (e);
+        editor.art->hold (true);
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        const auto corner = at (e) + grip; // the nearest size on the diagonal of the window
+        if (dragging && e.mouseWasDraggedSinceMouseDown())
+            wanted = juce::jmin ((corner.x * (float) kWidth + corner.y * (float) kHeight) / (float) (kWidth * kWidth + kHeight * kHeight), editor.largestScale());
+    }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (! dragging)
+            return;
+        mouseDrag (e);
+        release();
+        editor.setScale (wanted); // for good
+    }
+    void tick() { if (dragging) editor.setScale (wanted, false); }
+
+private:
+    /** The top left corner of the window stays where it is, the component under the mouse does not. */
+    juce::Point<float> at (const juce::MouseEvent& e) const { return editor.getLocalPoint (this, e.position); }
+    void release() { if (std::exchange (dragging, false)) editor.art->hold (false); }
+
+    Editor& editor;
+    juce::Point<float> grip;
+    float wanted = 1.0f;
+    bool dragging = false;
+};
+
 class BottomBar final : public juce::Component, public Live, private juce::ChangeListener
 {
 public:
-    BottomBar (Context& c, std::function<void (int)> chooseSize, std::function<int()> currentSize, std::function<int()> biggest)
-        : ctx (c), tempo (c), live (c), sizeWanted (std::move (chooseSize)), sizeNow (std::move (currentSize)), sizeLimit (std::move (biggest))
+    BottomBar (Context& c, Editor& e) : ctx (c), editor (e), tempo (c), live (c), corner (e)
     {
         tuner.onClick = [this] { ctx.open (makeTunerPanel (ctx)); };
         midi.onClick = [this] { ctx.open (makeMidiPanel (ctx)); };
@@ -471,7 +526,7 @@ public:
         settings.onClick = [this] { ctx.open (makeSettingsPanel (ctx)); };
         size.setTitle ("Window size");
         size.onClick = [this] { sizeMenu(); };
-        for (juce::Component* k : std::initializer_list<juce::Component*> { &tuner, &live, &midi, &tap, &tempo, &bass, &settings, &size })
+        for (juce::Component* k : std::initializer_list<juce::Component*> { &tuner, &live, &midi, &tap, &tempo, &bass, &settings, &size, &corner })
             addAndMakeVisible (k);
         if (ctx.session.standalone())
         {
@@ -497,6 +552,7 @@ public:
         metronomePlay.setIcon (click ? Icon::stop : Icon::play);
         metronomePlay.setToggleState (click, juce::dontSendNotification);
         tuner.setToggleState (ctx.session.tunerMute, juce::dontSendNotification); // no sound: show why
+        corner.tick();
 
         if (auto* a = ctx.session.audio; a != nullptr && ++wait >= 20)
         {
@@ -522,7 +578,7 @@ public:
         g.fillRect (r.withHeight (1.0f));
         g.setColour (warn ? colour::clip : colour::dim);
         g.setFont (font (12.0f));
-        g.drawText (load, juce::Rectangle<int> (getWidth() - 200, 0, 100, getHeight()), juce::Justification::centredRight);
+        g.drawText (load, juce::Rectangle<int> (getWidth() - 212, 0, 100, getHeight()), juce::Justification::centredRight);
     }
 
 private:
@@ -545,33 +601,37 @@ private:
         }
         put (bass, 134);
         put (settings, 118);
-        size.setBounds (getWidth() - 86, y, 72, h);
-        size.setButtonText (juce::String (juce::roundToInt (100.0f * kSizes[(size_t) juce::jlimit (0, 4, sizeNow())])) + " %");
+        size.setBounds (getWidth() - 98, y, 72, h);
+        size.setButtonText (percent (editor.getScale()));
+        const int grip = juce::jlimit (24, 40, juce::roundToInt (14.0f / editor.getScale())); // easy to catch in a small window too
+        corner.setBounds (getWidth() - grip, getHeight() - grip, grip, grip);
         midi.setToggleState (ctx.session.learning().isNotEmpty(), juce::dontSendNotification);
     }
+
+    static juce::String percent (float scale) { return juce::String (juce::roundToInt (100.0f * scale)) + " %"; }
 
     void sizeMenu()
     {
         juce::PopupMenu m;
         m.setLookAndFeel (&getLookAndFeel());
-        const int limit = sizeLimit();
-        for (int i = 0; i < 5; ++i)
-            m.addItem (i + 1, juce::String (juce::roundToInt (100.0f * kSizes[(size_t) i])) + " %", i <= limit, i == sizeNow());
+        const float limit = editor.largestScale();
+        for (int i = 0; i < (int) kSizes.size(); ++i)
+            m.addItem (i + 1, percent (kSizes[(size_t) i]), kSizes[(size_t) i] <= limit, juce::approximatelyEqual (kSizes[(size_t) i], editor.getScale()));
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (size), [safe = SafePointer<BottomBar> (this)] (int choice)
         {
             if (safe != nullptr && choice > 0)
-                safe->sizeWanted (choice - 1);
+                safe->editor.setWindowSize (choice - 1);
         });
     }
 
     Context& ctx;
+    Editor& editor;
     Button tuner { "Tuner", {}, Button::Look::plain }, midi { "MIDI", {}, Button::Look::plain }, tap { "Tap", {}, Button::Look::outline },
            metronome { "Metronome", {}, Button::Look::plain }, metronomePlay { {}, Icon::play, Button::Look::plain },
            bass { "Test Bass", Icon::play, Button::Look::outline }, settings { "Settings", {}, Button::Look::plain }, size { "100 %", {}, Button::Look::plain };
     TempoField tempo;
     LiveTuner live;
-    std::function<void (int)> sizeWanted;
-    std::function<int()> sizeNow, sizeLimit;
+    Corner corner;
     juce::String load;
     int wait = 0, drops = 0;
     bool warn = false;
@@ -661,7 +721,7 @@ class Editor::Root final : public juce::Component, public juce::FileDragAndDropT
 public:
     Root (Editor& e, Context& c)
         : ctx (c), editor (e), navigation (c, [&e] (int i) { e.showSection (i); }), header (c),
-          bar (c, [&e] (int i) { e.setWindowSize (i); }, [&e] { return e.size; }, [&e] { return e.largestSize(); })
+          bar (c, e)
     {
         setOpaque (true);
         setSize (kWidth, kHeight);
@@ -764,6 +824,9 @@ private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override { repaint(); }
 };
 
+/** Smaller cannot be read. Steps: whole points while the corner moves, at the end whole percent, which are whole pixels on every screen. */
+static constexpr float kSmallest = 0.3f, kFine = 400.0f, kWhole = 100.0f;
+
 Editor::Editor (Processor& p) : AudioProcessorEditor (p), processor (p), ctx { p.session(), *art }
 {
     setLookAndFeel (&look);
@@ -783,20 +846,23 @@ Editor::Editor (Processor& p) : AudioProcessorEditor (p), processor (p), ctx { p
     if (audio != nullptr)
         audio->changes.addChangeListener (this);
 
-    const int wanted = ctx.session.windowSize.load();
-    size = -1;
-    int first = wanted >= 0 ? wanted : ctx.session.settings->file.getIntValue ("windowSize", -1);
-    if (first < 0)
+    auto& file = ctx.session.settings->file;
+    float first = ctx.session.windowScale;
+    if (first <= 0.0f)
+        first = (float) file.getDoubleValue ("windowScale");
+    if (const int listed = file.getIntValue ("windowSize", -1); first <= 0.0f && listed >= 0) // up to 1.4.1
+        first = kSizes[(size_t) juce::jmin (4, listed)];
+    if (! (first > 0.0f))
     {
-        first = 0;
+        first = kSizes[0];
         const auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay();
         const float room = d != nullptr ? d->userBounds.getHeight() * 0.85f : (float) kHeight;
         for (int i = 0; i < 4; ++i)
             if (kHeight * kSizes[(size_t) i] <= room)
-                first = i;
+                first = kSizes[(size_t) i];
     }
-    setWindowSize (juce::jlimit (0, 4, juce::jmin (first, largestSize())));
-    showSection (juce::jlimit (0, 4, ctx.session.settings->file.getIntValue ("section", 1)));
+    setScale (juce::jmin (first, largestScale()));
+    showSection (juce::jlimit (0, 4, file.getIntValue ("section", 1)));
     setResizable (false, false);
     setOpaque (true); // root covers everything
     showAudioProblem();
@@ -824,28 +890,28 @@ Editor::~Editor()
     setLookAndFeel (nullptr);
 }
 
-int Editor::largestSize() const
+float Editor::largestScale() const
 {
     const auto& displays = juce::Desktop::getInstance().getDisplays();
     const auto* d = getScreenBounds().isEmpty() ? displays.getPrimaryDisplay() : displays.getDisplayForRect (getScreenBounds());
-    int best = 0;
-    for (int i = 0; d != nullptr && i < 5; ++i)
-        if (kWidth * kSizes[(size_t) i] <= d->userBounds.getWidth() && kHeight * kSizes[(size_t) i] + 34.0f <= d->userBounds.getHeight())
-            best = i;
-    return best;
+    if (d == nullptr)
+        return 1.0f;
+    const float room = juce::jmin ((float) d->userBounds.getWidth() / kWidth, ((float) d->userBounds.getHeight() - 34.0f) / kHeight); // 34: title bar
+    return juce::jmax (kSmallest, std::floor (room * kWhole) / kWhole);
 }
 
-void Editor::setWindowSize (int index)
+void Editor::setScale (float wanted, bool keep)
 {
-    if (index == size)
+    const float steps = keep ? kWhole : kFine, now = std::round (juce::jmax (kSmallest, wanted) * steps) / steps;
+    ctx.session.windowScale = now;
+    if (keep)
+        ctx.session.settings->file.setValue ("windowScale", now);
+    if (juce::approximatelyEqual (now, scale))
         return;
-    size = index;
-    const float scale = kSizes[(size_t) index];
+    scale = now;
     look.scale = scale;
     root->setTransform (juce::AffineTransform::scale (scale));
     setSize (juce::roundToInt (kWidth * scale), juce::roundToInt (kHeight * scale));
-    ctx.session.windowSize = index;
-    ctx.session.settings->file.setValue ("windowSize", index);
     ctx.session.notify();
 }
 
@@ -858,8 +924,8 @@ void Editor::showSection (int index)
 void Editor::changeListenerCallback (juce::ChangeBroadcaster*)
 {
     // The host may restore a project while the window is open.
-    if (const int wanted = ctx.session.windowSize.load(); wanted >= 0 && wanted != size)
-        setWindowSize (juce::jlimit (0, 4, juce::jmin (wanted, largestSize())));
+    if (const float wanted = ctx.session.windowScale; wanted > 0.0f && ! juce::approximatelyEqual (wanted, scale))
+        setScale (juce::jmin (wanted, largestScale()));
     showAudioProblem();
     showUpdate();
 }

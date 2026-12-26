@@ -128,7 +128,7 @@ struct Art::Job final : juce::ThreadPoolJob
         }
         {
             const juce::ScopedLock sl (art.doneLock);
-            art.done.push_back ({ name, key, { out, dw, dh } });
+            art.done.push_back ({ name, key, { out, dw, dh, juce::Time::getMillisecondCounter() } });
         }
         art.triggerAsyncUpdate();
         return jobHasFinished;
@@ -245,7 +245,9 @@ void Art::handleAsyncUpdate()
         d.result.image = juce::NativeImageType().convert (d.result.image);
         while (e.sizes.size() > 3) // the window size changed: old ones are no longer needed
         {
-            const auto old = e.sizes.begin()->first == d.key ? std::next (e.sizes.begin()) : e.sizes.begin();
+            const auto old = std::min_element (e.sizes.begin(), e.sizes.end(), [] (auto& a, auto& b) { return a.second.used < b.second.used; });
+            if (d.result.used - old->second.used < 10000)
+                break; // the window of another plug-in may show it
             e.requested.erase (old->first);
             e.sizes.erase (old);
         }
@@ -261,29 +263,44 @@ void Art::finish()
     handleAsyncUpdate();
 }
 
-const Art::Scaled* Art::find (const juce::String& name, float scale)
+void Art::hold (bool h)
+{
+    if (std::exchange (held, h) && ! h)
+        ready.sendChangeMessage(); // everything draws itself again and asks for its pictures
+}
+
+const Art::Scaled* Art::find (const juce::String& name, float& scale)
 {
     if (name.isEmpty())
         return nullptr;
     auto& e = entries[name];
     const int key = juce::roundToInt (scale * 1000.0f);
-    if (const auto i = e.sizes.find (key); i != e.sizes.end())
-        return &i->second;
-    if (e.requested.insert (key).second)
-        pool.addJob (new Job (*this, name, key, e.columns, e.rows, e.cell), true);
-    return nullptr;
+    auto i = e.sizes.lower_bound (key);
+    if (i == e.sizes.end() || i->first != key)
+    {
+        if ((! held || e.sizes.empty()) && e.requested.insert (key).second)
+            pool.addJob (new Job (*this, name, key, e.columns, e.rows, e.cell), true);
+        if (e.sizes.empty())
+            return nullptr;
+        if (i == e.sizes.end()) // a bigger one looks better than a smaller one
+            --i;
+        scale = (float) i->first / 1000.0f;
+    }
+    i->second.used = juce::Time::getMillisecondCounter();
+    return &i->second;
 }
 
 bool Art::drawPicture (juce::Graphics& g, const juce::String& name, juce::Rectangle<float> area, float opacity)
 {
     const float scale = g.getInternalContext().getPhysicalPixelScaleFactor();
-    const auto* s = find (name, scale);
+    float pixels = scale;
+    const auto* s = find (name, pixels);
     if (s == nullptr || opacity <= 0.0f)
         return s != nullptr;
     const juce::Graphics::ScopedSaveState save (g);
     g.setOpacity (opacity);
     const auto snap = [scale] (float v) { return std::round (v * scale) / scale; };
-    g.drawImageTransformed (s->image, juce::AffineTransform::scale (1.0f / scale).translated (snap (area.getX()), snap (area.getY())));
+    g.drawImageTransformed (s->image, juce::AffineTransform::scale (1.0f / pixels).translated (snap (area.getX()), snap (area.getY())));
     return true;
 }
 
@@ -293,7 +310,8 @@ bool Art::drawSprite (juce::Graphics& g, const juce::String& id, int frame, juce
     if (sp == nullptr)
         return false;
     const float scale = g.getInternalContext().getPhysicalPixelScaleFactor();
-    const auto* s = find (sp->picture, scale);
+    float pixels = scale;
+    const auto* s = find (sp->picture, pixels);
     if (s == nullptr || opacity <= 0.0f)
         return s != nullptr;
     frame = juce::jlimit (0, sp->frames - 1, frame);
@@ -302,7 +320,7 @@ bool Art::drawSprite (juce::Graphics& g, const juce::String& id, int frame, juce
     g.setOpacity (opacity);
     const auto snap = [scale] (float v) { return std::round (v * scale) / scale; };
     g.drawImageTransformed (s->image.getClippedImage (cell),
-                            juce::AffineTransform::scale (1.0f / scale).translated (snap (at.x - sp->anchor.x), snap (at.y - sp->anchor.y)));
+                            juce::AffineTransform::scale (1.0f / pixels).translated (snap (at.x - sp->anchor.x), snap (at.y - sp->anchor.y)));
     return true;
 }
 

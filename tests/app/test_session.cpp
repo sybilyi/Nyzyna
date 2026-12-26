@@ -289,7 +289,7 @@ TEST (state_travels_between_instances)
     a.session.set (Pid::delaySync, 1.0f);
     a.session.setLocked (Pid::outGain, true);
     a.session.setTempo (97.0);
-    a.session.windowSize = 3;
+    a.session.windowScale = 1.37f;
     CHECK (a.session.loadIr (0, wav ("room.wav", 200.0)).isEmpty());
     a.session.set (Pid::micASource, (float) kIrSource);
     juce::MemoryBlock data;
@@ -302,11 +302,38 @@ TEST (state_travels_between_instances)
         CHECK_MSG (std::abs (a.session.get (p) - b.session.get (p)) < 1e-3f, kParams[(size_t) p].id);
     CHECK (b.session.locked (Pid::outGain));
     CHECK_NEAR (b.session.tempo.load(), 97.0, 1e-6);
+    CHECK_NEAR (b.session.windowScale.load(), 1.37, 1e-6);
     CHECK (b.session.ir (0).name == a.session.ir (0).name && b.session.ir (0).error.isEmpty());
 
     for (const char* junk : { "", "junk", "{\"values\":7}" }) // a damaged project must not crash the host
         b.processor.setStateInformation (junk, (int) std::strlen (junk));
     CHECK_NEAR (b.session.get (Pid::drvDrive), 8.5, 1e-3);
+}
+
+TEST (window_size_of_older_projects)
+{
+    App a, b;
+    a.session.windowScale = 0.62f;
+    const auto saved = a.session.saveState();
+    const auto with = [&] (const char* text)
+    {
+        auto root = juce::JSON::parse (saved);
+        const auto extra = juce::JSON::parse (text);
+        root.getDynamicObject()->removeProperty ("windowScale");
+        for (auto& p : extra.getDynamicObject()->getProperties())
+            root.getDynamicObject()->setProperty (p.name, p.value);
+        CHECK (b.session.restoreState (juce::JSON::toString (root)));
+        return (double) b.session.windowScale.load();
+    };
+    CHECK_NEAR (with ("{\"window\": 0}"), 0.70, 1e-6); // up to 1.4.1: the number in the list, -1 = never opened
+    CHECK_NEAR (with ("{\"window\": 3}"), 1.25, 1e-6);
+    CHECK_NEAR (with ("{\"window\": 4}"), 1.50, 1e-6);
+    CHECK_NEAR (with ("{\"window\": -1}"), 0.0, 1e-6);
+    CHECK_NEAR (with ("{\"window\": 77}"), 1.50, 1e-6);
+    CHECK_NEAR (with ("{}"), 0.0, 1e-6);
+    CHECK_NEAR (with ("{\"window\": 3, \"windowScale\": 0.9}"), 0.9, 1e-6);
+    CHECK_NEAR (with ("{\"windowScale\": -3}"), 0.0, 1e-6);
+    CHECK_NEAR (with ("{\"windowScale\": 1e300}"), 10.0, 1e-6);
 }
 
 TEST (tunings_are_saved)
@@ -697,7 +724,7 @@ TEST (host_is_told_what_is_no_parameter)
     CHECK (! tells ([&] { s.setTempo (97.0); }));
     CHECK (! tells ([&] { s.restoreState (s.saveState()); App::pump (30); }));
     CHECK (! tells ([&] { s.setFavourite (s.presets()[0].id, true); }));
-    CHECK (! tells ([&] { s.windowSize = 1; s.notify(); App::pump (30); }));
+    CHECK (! tells ([&] { s.windowScale = 0.85f; s.notify(); App::pump (30); }));
     CHECK (! tells ([&] { s.set (Pid::a300Gain, 7.0f); }));
     app.processor.juce::AudioProcessor::removeListener (&host);
 }

@@ -264,7 +264,7 @@ juce::String Session::saveState() const
     o->setProperty ("tuning", juce::String (strings.count) + " " + u8 (strings.name));
     o->setProperty ("tunerInHertz", tunerInHertz);
     o->setProperty ("liveTuner", liveTuner);
-    o->setProperty ("window", windowSize.load());
+    o->setProperty ("windowScale", (double) windowScale.load());
     return juce::JSON::toString (root);
 }
 
@@ -326,7 +326,8 @@ bool Session::restoreState (const juce::String& json)
         chain.tuner.setTuning (tuning);
         tunerInHertz = root["tunerInHertz"];
         liveTuner = root["liveTuner"];
-        windowSize = (int) real ("window", -1, -1, 4);
+        const int listed = (int) real ("window", -1, -1, (double) kWindowSizes.size() - 1.0); // up to 1.4.1
+        windowScale = (float) real ("windowScale", listed < 0 ? 0.0 : (double) kWindowSizes[(size_t) listed], 0.0, 10.0);
     }
     for (int s = 0; s < (int) files.size(); ++s)
         setFile (s, files[(size_t) s]);

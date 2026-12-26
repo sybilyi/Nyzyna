@@ -1,4 +1,4 @@
-NYZYNA 1.4.1
+NYZYNA 1.4.2
 Bass guitar processor for Windows 10 and 11, 64 bit
 ====================================================
 
@@ -49,7 +49,8 @@ EVERYDAY USE
   Amp switched off      the sound goes past the amp; pedals, cabinet and EQ keep working.
                         Silence: turn Output down
   Microphones           drag them over the cabinet, or load your own IR (WAV)
-  Window size           at the bottom right, 70 % to 150 %
+  Window size           drag the corner at the bottom right to any size, or choose one
+                        from the list beside it
 
 PRESETS MADE BY CLAUDE
   CLAUDE.md explains to Claude how to make a preset. Start Nyzyna once, it makes the

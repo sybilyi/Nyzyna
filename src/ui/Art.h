@@ -7,7 +7,8 @@ namespace nyz::ui
 /** The rendered pictures of assets/img, described by assets/layout.json.
 
     Pictures are stored at 3 pixels per design unit. They are decoded and scaled once per window size on worker threads,
-    then drawn pixel for pixel; the large originals are not kept. Message thread only.
+    then drawn pixel for pixel; the large originals are not kept. Until a size is ready the nearest one stands in.
+    Message thread only.
 */
 class Art final : private juce::AsyncUpdater
 {
@@ -46,9 +47,12 @@ public:
     /** Position of a device in the 1200 x 800 window. */
     juce::Point<float> place (const juce::String& screen, const juce::String& device) const;
 
-    /** Both return false while the picture is still being prepared or does not exist. */
+    /** Both return false while the first picture is still being prepared or does not exist. */
     bool drawPicture (juce::Graphics&, const juce::String& name, juce::Rectangle<float> area, float opacity = 1.0f);
     bool drawSprite (juce::Graphics&, const juce::String& id, int frame, juce::Point<float> anchor, float opacity = 1.0f);
+
+    /** While the player drags the window to another size no pictures are made, afterwards those of the last size. */
+    void hold (bool);
 
     /** Waits until everything asked for so far is ready. */
     void finish();
@@ -57,11 +61,12 @@ public:
     juce::ChangeBroadcaster ready;
 
 private:
-    struct Scaled { juce::Image image; int cellW = 0, cellH = 0; };
+    struct Scaled { juce::Image image; int cellW = 0, cellH = 0; juce::uint32 used = 0; };
     struct Entry { std::map<int, Scaled> sizes; std::set<int> requested; int columns = 1, rows = 1; juce::Point<float> cell; };
     struct Job;
 
-    const Scaled* find (const juce::String& name, float scale);
+    /** scale: pixels per unit that are wanted, then those of the picture that was found. */
+    const Scaled* find (const juce::String& name, float& scale);
     void handleAsyncUpdate() override;
 
     std::map<juce::String, Device> devices;
@@ -72,6 +77,7 @@ private:
     struct Done { juce::String name; int key; Scaled result; };
     juce::CriticalSection doneLock;
     std::vector<Done> done;
+    bool held = false;
     juce::ThreadPool pool;
 };
 

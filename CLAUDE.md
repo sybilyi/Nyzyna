@@ -28,7 +28,7 @@ compares the two.
 Signal path: input or test bass > Input > Gate > Transpose > Compressor > Auto Wah > Digital Wah > Octaver > Overdrive > Fuzz >
 amp > cabinet > equaliser > Doubler > Chorus > Delay > Reverb > Output > metronome click. The order is fixed; every switch fades, nothing clicks.
 
-- **Screens:** pedals before the amp, amp, cabinet, equaliser, pedals after. Level meters at input and output. Five window sizes, 70 to 150 %.
+- **Screens:** pedals before the amp, amp, cabinet, equaliser, pedals after. Level meters at input and output. Any window size from 30 % to the whole screen: drag the bottom right corner, or take one of five from the list.
 - **Amps and cabinets:** four amps, one active. The fourth, Nyzyna Capture, plays the player's `.nam` files (NAM models of real amps: WaveNet, its
   nested sizes, LSTM): load, drop into the window, next file of the folder. Microphones are dragged over the speakers; two slots, each with an own IR (WAV) if wanted.
   Split shows a live spectrum with handles for its bands. The equaliser shows its true curve.

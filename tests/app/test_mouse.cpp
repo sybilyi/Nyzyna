@@ -282,3 +282,65 @@ TEST (typed_value_and_a_click_elsewhere)
     s.undo();
     CHECK (s.get (Pid::transpose) == 0.0f && s.get (Pid::inGain) == 6.0f);
 }
+
+TEST (the_corner_changes_the_window_size)
+{
+    App app;
+    Hand hand (app, 7);
+    auto& e = *hand.editor;
+    const auto kept = [&] { return app.session.settings->file.getDoubleValue ("windowScale"); };
+    const auto mouse = [&] (float x, float y, bool down) // in points of the screen from the top left corner of the window
+    {
+        e.getPeer()->handleMouseEvent (juce::MouseInputSource::mouse, { x, y }, down ? juce::ModifierKeys::leftButtonModifier : 0, 0.5f, 0.0f, hand.time += 20);
+        App::pump (4);
+    };
+    const auto place = e.getScreenPosition();
+    const auto screen = juce::Desktop::getInstance().getDisplays().getDisplayForRect (e.getScreenBounds())->userBounds.toFloat();
+    const float room = std::floor (100.0f * juce::jmin (screen.getWidth() / 1200.0f, (screen.getHeight() - 34.0f) / 800.0f)) / 100.0f;
+
+    const std::tuple<float, float, float> list[] { { 120.0f, 80.0f, 1.10f }, { -600.0f, -400.0f, 0.50f }, { 37.5f, 25.0f, 1.0325f }, // along the diagonal the corner stays in the hand
+                                                   { 130.0f, 0.0f, 1.075f }, { 0.0f, -130.0f, 0.95f },                             // to one side only
+                                                   { -5000.0f, -5000.0f, 0.30f }, { 20000.0f, 20000.0f, room } };                  // as far as it goes
+    for (auto& [dx, dy, wanted] : list)
+    {
+        e.setWindowSize (2);
+        frames (e, 2);
+        hand.time += 1000;
+        mouse (1192.0f, 792.0f, false);
+        mouse (1192.0f, 792.0f, true);
+        CHECK_MSG (e.getWidth() == 1200, "a click alone changes nothing");
+        for (int i = 1; i <= 10; ++i)
+        {
+            mouse (1192.0f + dx * (float) i / 10.0f, 792.0f + dy * (float) i / 10.0f, true);
+            frames (e, 1);
+            CHECK_MSG (std::abs (e.getWidth() * 2 - e.getHeight() * 3) <= 4, e.getWidth() << " x " << e.getHeight()); // half pixels of a 150 % screen
+        }
+        const int width = juce::roundToInt (1200.0f * wanted);
+        CHECK_MSG (std::abs (e.getWidth() - width) <= 3, dx << ", " << dy << ": " << e.getWidth() << " instead of " << width);
+        CHECK_MSG (kept() == 1.0, "the disk is left alone while it moves: " << kept());
+        mouse (1192.0f + dx, 792.0f + dy, false);
+        CHECK_NEAR (kept(), e.getWidth() / 1200.0, 1e-6);
+        CHECK_MSG (e.getWidth() % 12 == 0 && e.getWidth() * 2 == e.getHeight() * 3 && std::abs (e.getWidth() - width) <= 9, "whole percent at the end: " << e.getWidth());
+        CHECK (e.getScreenPosition() == place);
+    }
+    hand.time += 1000;
+    e.setWindowSize (2);
+    mouse (1192.0f, 792.0f, false);
+    CHECK (e.getComponentAt (1192, 792)->getMouseCursor() == juce::MouseCursor::BottomRightCornerResizeCursor);
+    e.setScale (0.3f); // 360 x 240: the corner is still big enough for a hand
+    App::pump (30);
+    CHECK (e.getComponentAt (350, 230)->getMouseCursor() == juce::MouseCursor::BottomRightCornerResizeCursor);
+    CHECK (e.getComponentAt (342, 234)->getTitle() == "Window size");
+
+    e.setWindowSize (2);
+    frames (e, 5);
+    e.art->hold (true);
+    const auto start = juce::Time::getMillisecondCounterHiRes();
+    for (int i = 1; i <= 60; ++i)
+    {
+        e.setScale (1.0f + (float) i / 120.0f, false);
+        e.getPeer()->performAnyPendingRepaintsNow();
+    }
+    INFO ("one step of the size with its picture: " << (juce::Time::getMillisecondCounterHiRes() - start) / 60.0 << " ms");
+    e.art->hold (false);
+}

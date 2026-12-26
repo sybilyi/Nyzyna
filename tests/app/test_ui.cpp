@@ -288,8 +288,93 @@ TEST (window_sizes)
         w.editor->setWindowSize (i);
         w.frames (2);
         CHECK (w.editor->getWidth() == widths[i] && w.editor->getHeight() == heights[i]);
-        CHECK (app.session.windowSize == i);
+        CHECK (app.session.windowScale == ui::kSizes[(size_t) i]);
         w.save ("size_" + juce::String (i));
+    }
+}
+
+TEST (any_window_size)
+{
+    App app;
+    Window w (app);
+    const auto shown = [&] { App::pump (30); return dynamic_cast<juce::Button*> (find (*w.editor, "Window size"))->getButtonText(); };
+    const std::tuple<float, int, int, const char*> list[] { { 0.30f, 360, 240, "30 %" }, { 0.55f, 660, 440, "55 %" }, { 1.0f, 1200, 800, "100 %" }, { 1.37f, 1644, 1096, "137 %" },
+                                                            { 1.8f, 2160, 1440, "180 %" }, { 2.5f, 3000, 2000, "250 %" }, { 1.0044f, 1200, 800, "100 %" }, { 0.01f, 360, 240, "30 %" } };
+    for (auto& [scale, width, height, text] : list)
+    {
+        w.editor->setScale (scale);
+        CHECK_MSG (w.editor->getWidth() == width && w.editor->getHeight() == height, scale << ": " << w.editor->getWidth() << " x " << w.editor->getHeight());
+        CHECK_MSG (shown() == text, scale << ": " << shown());
+        CHECK_NEAR (app.session.windowScale.load(), w.editor->getWidth() / 1200.0, 1e-6);
+    }
+    for (int percent : { 45, 62, 137, 210 })
+    {
+        w.editor->setScale ((float) percent / 100.0f);
+        w.frames (2);
+        w.save ("scale_" + juce::String (percent));
+    }
+    for (int k = 120; k <= 1000; ++k) // no size leaves a gap beside the picture
+    {
+        w.editor->setScale ((float) k / 400.0f, false); // on the way
+        CHECK_MSG (w.editor->getWidth() == 3 * k && w.editor->getHeight() == 2 * k, k);
+    }
+    for (int percent = 30; percent <= 250; ++percent) // whole pixels on screens of 125, 150 and 175 % too
+    {
+        w.editor->setScale ((float) percent / 100.0f);
+        CHECK_MSG (w.editor->getWidth() == 12 * percent && w.editor->getHeight() == 8 * percent, percent);
+    }
+}
+
+TEST (window_size_is_kept)
+{
+    App app;
+    auto& file = app.session.settings->file;
+    {
+        Window w (app);
+        w.editor->setScale (0.62f);
+    }
+    CHECK_NEAR (file.getDoubleValue ("windowScale"), 0.62, 1e-6);
+    app.session.windowScale = 0.0f; // another project that has never been open
+    CHECK (Window (app).editor->getWidth() == 744);
+
+    file.removeValue ("windowScale"); // the settings of 1.4.1 know a number of the list
+    file.setValue ("windowSize", 1);
+    app.session.windowScale = 0.0f;
+    CHECK (Window (app).editor->getWidth() == 1020);
+
+    app.session.windowScale = 9.0f; // the project comes from a much bigger screen
+    {
+        Window w (app);
+        const auto screen = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userBounds;
+        CHECK_MSG (w.editor->getWidth() <= screen.getWidth() && w.editor->getHeight() <= screen.getHeight(), w.editor->getWidth());
+        CHECK (w.editor->getWidth() > screen.getWidth() * 3 / 4 || w.editor->getHeight() > screen.getHeight() * 3 / 4);
+    }
+}
+
+TEST (pictures_stay_while_the_window_grows)
+{
+    App app;
+    Window w (app);
+    w.editor->setWindowSize (2);
+    w.save ("grow_before");
+    const auto picture = [&] { return w.editor->createComponentSnapshot (w.editor->getLocalBounds(), true, 1.0f); };
+    const auto perPixel = [] (const juce::Image& a, const juce::Image& b) { return (double) difference (a, b) / (a.getWidth() * a.getHeight()); };
+    for (const float scale : { 1.17f, 0.83f })
+    {
+        w.editor->art->hold (true); // the corner is in the hand
+        w.editor->setScale (scale);
+        const auto during = picture();
+        w.editor->art->finish();
+        CHECK_MSG (perPixel (during, picture()) < 0.5, "nothing is made while it moves");
+        w.editor->art->hold (false);
+        picture();
+        w.editor->art->finish();
+        const auto after = picture();
+        juce::Image empty (juce::Image::ARGB, after.getWidth(), after.getHeight(), true);
+        empty.clear (empty.getBounds(), ui::colour::ground);
+        const double change = perPixel (during, after), all = perPixel (empty, after);
+        INFO ("at " << scale << ": " << change << " while it moves, " << all << " without pictures");
+        CHECK_MSG (change > 0.0 && change < 0.15 * all, "the pictures are there, only less sharp");
     }
 }
 

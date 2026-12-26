@@ -211,7 +211,8 @@ public:
     juce::String saveState() const;
     bool restoreState (const juce::String& json);
 
-    std::atomic<int> windowSize { -1 };   // 0..4, -1 = not chosen yet
+    static constexpr std::array<float, 5> kWindowSizes { 0.70f, 0.85f, 1.00f, 1.25f, 1.50f }; // the list; the player may drag to any other
+    std::atomic<float> windowScale { 0.0f }; // 0 = not chosen yet
 
 private:
     void timerCallback() override;
