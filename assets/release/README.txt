@@ -1,4 +1,4 @@
-NYZYNA 1.3.0
+NYZYNA 1.4.0
 Bass guitar processor for Windows 10 and 11, 64 bit
 ====================================================
 
@@ -35,9 +35,14 @@ EVERYDAY USE
                         the cabinet under it; a preset remembers both. Pedals work together, in any number
   Nyzyna Capture        the fourth amp plays a .nam file, the model of a real amp. Press "Load"
                         or drop the file into the window; the arrows take the next file of the
-                        same folder. No models are included, people share theirs on the internet.
+                        same folder. No models are included, people share theirs on TONE3000.
                         When the model was made with a cabinet, switch ours off (Cabinet section).
                         A preset carries the file inside
+  TONE3000              click the preset name at the top, then "TONE3000": search the amps that
+                        musicians share there and play one with a click. Once: an account on
+                        tone3000.com, the key from its settings (it starts with t3k_pub_), and
+                        "Sign in". Presets remember which model it was, the file stays with you;
+                        on another computer press "Get it from TONE3000"
   Song presets          Pneuma Intro, Floods Intro, Bell Tolls Intro, Ace of Spades, Freak on
                         a Leash: our own settings after what the players are known to use.
                         The bass, the strings and the pick do the rest
@@ -56,12 +61,13 @@ PRESETS MADE BY CLAUDE
 NEW VERSIONS
   Settings > "Check for updates" asks GitHub for the newest version, "Update" puts it in the
   place of this program. Your presets and settings stay. Nyzyna goes online only when you
-  press this button and sends nothing about you. The plug-in is updated by hand: download
+  press this button or use TONE3000, and there only what you search and play. The plug-in is updated by hand: download
   the ZIP file and run "Install VST3.cmd" again
     https://github.com/sybilyi/Nyzyna/releases/latest
 
 YOUR FILES
-  Presets, IR files, .nam files and settings are in  %APPDATA%\Nyzyna
+  Presets, IR files, .nam files and settings are in  %APPDATA%\Nyzyna. The sign-in of
+  TONE3000 lies there too, encrypted by Windows; "Sign out" deletes it
   The three dots next to "Save As" > "Open presets folder" shows the presets. A preset file
   that you put there appears in the list at once, in the program and in the plug-in.
   "Choose presets folder" takes another folder and copies your presets there; a plug-in

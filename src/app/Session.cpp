@@ -37,6 +37,20 @@ namespace
     {
         return juce::MD5 (data).toHexString() + (slot == Session::kCaptureFile ? ".nam" : ".wav");
     }
+
+    /** The reference that stands for a model of TONE3000. */
+    juce::var linkOf (const Session::UserFile& f)
+    {
+        auto v = Tone3000::toVar (f.tone);
+        v.getDynamicObject()->setProperty ("model", f.model);
+        return v;
+    }
+
+    void readLink (const juce::var& v, Session::UserFile& f)
+    {
+        f.tone = Tone3000::fromVar (v);
+        f.model = f.tone.id != 0 ? juce::jmax ((juce::int64) 0, (juce::int64) v["model"]) : 0;
+    }
 }
 
 const std::array<Session::Action, 4> Session::kActions { {
@@ -144,6 +158,7 @@ void Session::goTo (int step)
     if (step < 0 || step >= (int) steps.size() || step == current)
         return;
     current = step;
+    ++wish;
     const auto& s = steps[(size_t) step];
     apply (s.values, s.files, false);
     if (s.presetId != presetId)
@@ -220,6 +235,8 @@ juce::String Session::saveState() const
         e->setProperty ("file", f.stored);
         if (f.origin.isNotEmpty())
             e->setProperty ("origin", f.origin);
+        if (f.tone.id != 0)
+            e->setProperty ("tone3000", linkOf (f));
         files.add (e);
     }
     o->setProperty ("nam", files.removeAndReturn (kCaptureFile));
@@ -263,6 +280,7 @@ bool Session::restoreState (const juce::String& json)
         params[(size_t) i]->store (v[i]);
 
     UserFiles files;
+    ++wish;
     {
         const juce::ScopedLock sl (lock);
         locks.reset();
@@ -273,7 +291,8 @@ bool Session::restoreState (const juce::String& json)
 
         const auto read = [&] (int s, const juce::var& e)
         {
-            files[(size_t) s] = { text (e, "name"), juce::File::createLegalFileName (text (e, "file")), {}, text (e, "origin", 2000) };
+            files[(size_t) s] = { text (e, "name"), juce::File::createLegalFileName (text (e, "file")), {}, text (e, "origin", 2000), {}, 0 };
+            readLink (e["tone3000"], files[(size_t) s]);
         };
         if (auto* a = root["ir"].getArray())
             for (int s = 0; s < juce::jmin (2, a->size()); ++s)
@@ -519,12 +538,19 @@ juce::String Session::readPreset (const juce::String& json, Values& v, UserFiles
             file.getParentDirectory().createDirectory();
             file.replaceWithData (data.getData(), data.getDataSize());
         }
-        files[(size_t) s] = { text (e, "name"), stored, {}, {} };
+        files[(size_t) s] = { text (e, "name"), stored, {}, {}, {}, 0 };
     };
     if (auto* a = root["ir"].getArray())
         for (int s = 0; s < juce::jmin (2, a->size()); ++s)
             unpack (s, (*a)[s]);
     unpack (kCaptureFile, root["nam"]);
+    if (const auto link = root["tone3000"]; files[kCaptureFile].stored.isEmpty() && link.isObject())
+    {
+        UserFile f { text (link, "name"), text (link, "file"), {}, {}, {}, 0 };
+        readLink (link, f);
+        if (f.tone.id != 0 && f.stored.length() == 36 && f.stored.endsWith (".nam") && f.stored.substring (0, 32).containsOnly ("0123456789abcdef"))
+            files[kCaptureFile] = f;
+    }
     return {};
 }
 
@@ -551,7 +577,14 @@ juce::String Session::presetJson (const juce::String& name, const juce::StringAr
         const auto& f = userFiles[(size_t) s];
         auto* e = new juce::DynamicObject();
         juce::MemoryBlock data;
-        if (f.stored.isNotEmpty() && folderOf (s).getChildFile (f.stored).loadFileAsData (data))
+        if (f.tone.id != 0) // passing the model on is up to its author
+        {
+            const auto link = linkOf (f);
+            link.getDynamicObject()->setProperty ("name", f.name);
+            link.getDynamicObject()->setProperty ("file", f.stored);
+            o->setProperty ("tone3000", link);
+        }
+        else if (f.stored.isNotEmpty() && folderOf (s).getChildFile (f.stored).loadFileAsData (data))
         {
             e->setProperty ("name", f.name);
             e->setProperty ("data", juce::Base64::toBase64 (data.getData(), data.getSize()));
@@ -579,6 +612,7 @@ juce::String Session::loadPreset (const juce::String& id)
         for (int i = 0; i < Pid::count; ++i)
             if (! inPresets (i))
                 v[i] = get (i);
+        ++wish;
         apply (v, files, true);
         presetValues = v;
         presetFiles = files;
@@ -710,7 +744,7 @@ void Session::setFile (int slot, const UserFile& wanted)
         if (f.stored.isEmpty())
             f = {};
         else if (! captureFolder().getChildFile (f.stored).loadFileAsData (data))
-            f.error = "NAM file not found. Please choose it again.";
+            f.error = f.tone.id != 0 ? "This model is not on this computer yet." : "NAM file not found. Please choose it again.";
         else if (model = AmpCapture::read (data.getData(), data.getSize(), error); model == nullptr)
             f.error = u8 (error.c_str());
         chain.capture.setModel (model);
@@ -757,7 +791,7 @@ juce::String Session::loadIr (int slot, const juce::File& file)
         return "Could not copy the IR file.";
 
     const auto old = ir (slot);
-    setFile (slot, { file.getFileNameWithoutExtension(), stored, {}, {} });
+    setFile (slot, { file.getFileNameWithoutExtension(), stored, {}, {}, {}, 0 });
     if (const auto problem = ir (slot).error; problem.isNotEmpty())
     {
         setFile (slot, old);
@@ -784,6 +818,19 @@ std::optional<AmpCapture::Info> Session::captureInfo() const
     return captureModel != nullptr ? std::optional (AmpCapture::info (*captureModel)) : std::nullopt;
 }
 
+/** Our own copy, so the sound survives when the original goes. Returns what is wrong with the model. */
+juce::String Session::storeCapture (const juce::MemoryBlock& data, juce::String& stored)
+{
+    std::string error;
+    if (AmpCapture::read (data.getData(), data.getSize(), error) == nullptr)
+        return u8 (error.c_str());
+    stored = storedName (kCaptureFile, data);
+    const auto own = captureFolder().getChildFile (stored);
+    if (! captureFolder().createDirectory() || (! own.existsAsFile() && ! own.replaceWithData (data.getData(), data.getSize())))
+        return "Could not copy the NAM file.";
+    return {};
+}
+
 juce::String Session::loadCapture (const juce::File& file)
 {
     juce::MemoryBlock data;
@@ -791,16 +838,12 @@ juce::String Session::loadCapture (const juce::File& file)
         return "The file is larger than 10 MB. This is not a model of an amp.";
     if (! file.loadFileAsData (data))
         return "Could not read the file.";
-    std::string error;
-    if (AmpCapture::read (data.getData(), data.getSize(), error) == nullptr)
-        return u8 (error.c_str());
-
-    const auto stored = storedName (kCaptureFile, data);
-    const auto own = captureFolder().getChildFile (stored);
-    if (! captureFolder().createDirectory() || (! own.existsAsFile() && ! own.replaceWithData (data.getData(), data.getSize())))
-        return "Could not copy the NAM file.";
+    juce::String stored;
+    if (const auto error = storeCapture (data, stored); error.isNotEmpty())
+        return error;
+    ++wish;
     end();
-    setFile (kCaptureFile, { file.getFileNameWithoutExtension(), stored, {}, file.getFullPathName() });
+    setFile (kCaptureFile, { file.getFileNameWithoutExtension(), stored, {}, file.getFullPathName(), {}, 0 });
     params[Pid::capOn]->set (1.0f);
     push (u8 ("Capture: ") + file.getFileNameWithoutExtension());
     tellHost();
@@ -809,6 +852,7 @@ juce::String Session::loadCapture (const juce::File& file)
 
 void Session::clearCapture()
 {
+    ++wish;
     end();
     setFile (kCaptureFile, {});
     push ("Capture removed");
@@ -836,12 +880,106 @@ void Session::setAmp (int wanted)
 {
     if (wanted == amp())
         return;
+    ++wish;
     const auto name = [] (int a) { return a == Chain::kCapture ? juce::String ("Nyzyna Capture") : names::value (Pid::ampSelect, (float) a); };
     const juce::String text = names::full (Pid::ampSelect) + "  " + name (wanted);
     if (wanted == Chain::kCapture)
         set ({ { Pid::capOn, 1.0f } }, text);
     else
         set ({ { Pid::capOn, 0.0f }, { Pid::ampSelect, (float) wanted } }, text);
+}
+
+// --- TONE3000 --------------------------------------------------------------------------------------------------------
+
+Tone3000& Session::tones()
+{
+    if (online == nullptr)
+        online = std::make_unique<Tone3000>();
+    return *online;
+}
+
+void Session::playTone (const Tone3000::Set& set, int index, bool missing, Told told)
+{
+    if (! juce::isPositiveAndBelow (index, (int) set.models.size()))
+        return;
+    const auto model = set.models[(size_t) index];
+    const int mine = ++wish;
+    loading = { mine, model.id };
+    toneSet = set;
+    changed();
+
+    const auto play = [this, set, model, mine, missing, told] (const juce::String& problem, const juce::MemoryBlock& data)
+    {
+        if (mine != wish)
+            return; // too late
+        loading = { -1, 0 };
+        juce::String stored;
+        const auto error = problem.isNotEmpty() ? problem : storeCapture (data, stored);
+        if (error.isEmpty())
+        {
+            toneFiles[model.id] = stored;
+            const auto old = capture();
+            end();
+            setFile (kCaptureFile, { model.name, stored, {}, {}, set.tone, model.id });
+            if (missing && old.stored == stored && old.name == model.name)
+                changed(); // the sound is the one that was open all the time
+            else
+            {
+                params[Pid::capOn]->set (1.0f);
+                if (! missing && old.tone.id != set.tone.id && ! locks[Pid::cabOn])
+                    params[Pid::cabOn]->set (set.tone.hasCabinet() ? 0.0f : 1.0f);
+                push ("TONE3000: " + model.name);
+            }
+            tellHost();
+            tones().keepPicture (set.tone);
+        }
+        else
+            changed();
+        if (told)
+            told (error);
+    };
+
+    juce::MemoryBlock had;
+    if (const auto it = toneFiles.find (model.id); it != toneFiles.end() && captureFolder().getChildFile (it->second).loadFileAsData (had))
+        play ({}, had);
+    else
+        tones().download (model, (juce::int64) AmpCapture::kMaxBytes, [play] (const Tone3000::Result<juce::MemoryBlock>& r) { play (r.error, r.value); });
+}
+
+void Session::stepTone (int direction, Told told)
+{
+    const auto now = capture();
+    if (now.tone.id == 0)
+        return;
+    const auto step = [this, direction, told] (const Tone3000::Set& set)
+    {
+        const auto from = toneLoading() != 0 ? toneLoading() : capture().model;
+        const int size = (int) set.models.size();
+        int at = 0;
+        for (int i = 0; i < size; ++i)
+            if (set.models[(size_t) i].id == from)
+                at = (i + direction + size) % size;
+        if (size > 1)
+            playTone (set, at, false, told);
+    };
+    if (toneSet.tone.id == now.tone.id)
+        return step (Tone3000::Set (toneSet)); // playTone() writes the original
+    if (tones().state() != Tone3000::State::signedIn)
+    {
+        if (told)
+            told ("Sign in to TONE3000 first: Presets > TONE3000.");
+        return;
+    }
+    const int mine = ++wish;
+    tones().open (now.tone, [this, mine, step, told] (const Tone3000::Result<Tone3000::Set>& r)
+    {
+        if (mine != wish)
+            return;
+        if (r.error.isEmpty())
+            step (r.value);
+        else if (told)
+            told (r.error);
+    });
 }
 
 // --- Tempo and tuner -------------------------------------------------------------------------------------------------

@@ -18,9 +18,13 @@ std::unique_ptr<Panel> makeMidiPanel (Context&);
 std::unique_ptr<Panel> makeMetronomePanel (Context&);
 std::unique_ptr<Panel> makeSettingsPanel (Context&); // audio in the standalone, general things in the plugin
 std::unique_ptr<Panel> makeHistoryPanel (Context&);
-std::unique_ptr<Panel> makePresetPanel (Context&);
+enum class PresetTab { mine, tones, missingTone }; // missingTone: TONE3000 with the model that the open sound lacks
+std::unique_ptr<Panel> makePresetPanel (Context&, PresetTab = PresetTab::mine);
+inline constexpr int kToneTabWidth = 980, kToneTabHeight = 628;
+std::unique_ptr<juce::Component> makeToneTab (Context&, bool fetchMissing);
+void drawPhoto (juce::Graphics&, const juce::Image&, juce::Rectangle<float>, float corner); // without an image: an amp
 void openPresetFolder (Context&); // makes it when there is none yet
-std::unique_ptr<Panel> makeSavePanel (Context&);
+std::unique_ptr<Panel> makeSavePanel (Context&, const juce::String& suggestion = {});
 std::unique_ptr<Panel> makeAboutPanel (Context&);
 
 /** What the display of Nyzyna Capture says. load: part of one processor core that the model takes. */

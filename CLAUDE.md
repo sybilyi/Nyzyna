@@ -32,6 +32,8 @@ amp > cabinet > equaliser > Doubler > Chorus > Delay > Reverb > Output > metrono
 - **Amps and cabinets:** four amps, one active. The fourth, Nyzyna Capture, plays the player's `.nam` files (NAM models of real amps: WaveNet, its
   nested sizes, LSTM): load, drop into the window, next file of the folder. Microphones are dragged over the speakers; two slots, each with an own IR (WAV) if wanted.
   Split shows a live spectrum with handles for its bands. The equaliser shows its true curve.
+- **TONE3000**, second tab of the presets window: own search in the catalogue of NAM models; the player's key and one sign-in (OAuth, PKCE). Presets
+  and projects keep a reference (`tone3000`), never the file. A public release with it needs the permission of TONE3000.
 - **Pedals** have fixed places and are switched with the foot switch, any number at a time. The delay has Tap Tempo.
 - **Presets:** eight factory sounds, own ones; save, save as, delete, import, export, previous and next, search, tags, favourites.
   The list follows the folder while it is open. `⋮`: open the presets folder, choose another one.
@@ -46,7 +48,8 @@ amp > cabinet > equaliser > Doubler > Chorus > Delay > Reverb > Output > metrono
 - **Settings** (program only): driver (ASIO and Windows audio), output, pair of output channels, input, input channel, sample rate, buffer, latency,
   `Check for updates`: asks GitHub, checks size and SHA-256, replaces the running program, offers a restart.
 - **Files:** `%APPDATA%\Nyzyna` holds `Presets` (or the folder of your choice), `IR`, `NAM`, `settings.xml` and `state.json`. The environment variable `NYZYNA_HOME` names
-  another folder instead, useful for tests. The program goes online only for `Check for updates`.
+  another folder instead, useful for tests. `TONE3000` in it has the encrypted sign-in and photos.
+  The program goes online only for `Check for updates` and TONE3000.
 
 ## 4. Code, build, tests
 
@@ -54,7 +57,7 @@ amp > cabinet > equaliser > Doubler > Chorus > Delay > Reverb > Output > metrono
 src/params/ParamTable.h   the only list of parameters; sound, plug-in, interface, presets and tests read it
 src/dsp/                  one device per file pair; core/ has filters, smoothing, oversampling, FFT; no JUCE
 src/engine/Chain          the signal path; no JUCE
-src/app/                  Session: presets, undo, locks, IR files, MIDI, tempo, saving. Processor: the plug-in. AudioHost: sound card. Updater
+src/app/                  Session: presets, undo, locks, IR files, MIDI, tempo, saving. Processor: the plug-in. AudioHost: sound card. Updater. Tone3000: account, search, download
 src/ui/                   the interface, 1200 x 800 units scaled as a whole; talks to Session only
 assets/                   presets, fonts, pictures, test bass, layout.json; blender/ renders the pictures; release/ texts for the download
 ```

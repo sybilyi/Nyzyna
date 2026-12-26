@@ -258,16 +258,15 @@ public:
     {
         setTitle ("Capture display");
         previous.setTitle ("Previous Capture");
-        previous.setTooltip ("The file before this one in the same folder");
         next.setTitle ("Next Capture");
-        next.setTooltip ("The file after this one in the same folder");
         remove.setTitle ("Remove Capture");
         remove.setTooltip ("Play without a file");
         load.onClick = [this] { choose(); };
         previous.onClick = [this] { step (-1); };
         next.onClick = [this] { step (1); };
         remove.onClick = [this] { ctx.session.clearCapture(); };
-        for (auto* b : { &previous, &next, &load, &remove })
+        get.onClick = [this] { ctx.open (makePresetPanel (ctx, PresetTab::missingTone)); };
+        for (auto* b : { &previous, &next, &load, &remove, &get })
             addAndMakeVisible (b);
         ctx.live.add (this);
     }
@@ -282,13 +281,16 @@ public:
         r.removeFromRight (10);
         next.setBounds (r.removeFromRight (34));
         previous.setBounds (r.removeFromRight (34));
+        get.setBounds (load.getBounds().withLeft (load.getRight() - 170));
     }
 
     void tick() override
     {
         const auto& s = ctx.session;
         const auto file = s.capture();
-        const CaptureText now (file, s.captureInfo(), s.on (Pid::cabOn), s.chain.capture.load() * (s.stereo() ? 2.0f : 1.0f));
+        CaptureText now (file, s.captureInfo(), s.on (Pid::cabOn), s.chain.capture.load() * (s.stereo() ? 2.0f : 1.0f));
+        if (s.toneLoading() != 0)
+            now.details = u8 ("Loading the model from TONE3000…");
         if (now.title != text.title || now.details != text.details || now.warning != text.warning || getDescription().isEmpty())
         {
             text = now;
@@ -296,19 +298,33 @@ public:
             repaint();
         }
         remove.setVisible (! text.empty);
-        if (file.origin != origin || ++wait > 60) // looks at the disk
+        const bool missing = s.captureMissing();
+        get.setVisible (missing);
+        for (auto* b : { &previous, &next, &load })
+            b->setVisible (! missing);
+        if (file.origin != origin || file.tone.id != tone || ++wait > 60) // looks at the disk
         {
+            const bool online = file.tone.id != 0, can = online || s.canStepCapture();
+            if (file.tone.id != tone)
+                photo = {};
             origin = file.origin;
+            tone = file.tone.id;
             wait = 0;
-            const bool can = s.canStepCapture();
             previous.setEnabled (can);
             next.setEnabled (can);
+            previous.setTooltip (online ? "The model before this one in the same set" : "The file before this one in the same folder");
+            next.setTooltip (online ? "The model after this one in the same set" : "The file after this one in the same folder");
+            if (online && ! photo.isValid())
+                if (photo = juce::ImageFileFormat::loadFrom (Tone3000::keptPicture (tone)); photo.isValid())
+                    repaint();
         }
     }
 
     void paint (juce::Graphics& g) override
     {
-        auto r = getLocalBounds().toFloat().withTrimmedLeft (24.0f).withRight ((float) previous.getX() - 14.0f);
+        auto r = getLocalBounds().toFloat().withTrimmedLeft (24.0f).withRight ((float) (get.isVisible() ? get : previous).getX() - 14.0f);
+        if (photo.isValid())
+            drawPhoto (g, photo, r.removeFromLeft (112.0f).withTrimmedRight (16.0f).withSizeKeepingCentre (96.0f, 88.0f), 6.0f);
         const bool second = text.warning.isNotEmpty();
         r = r.withSizeKeepingCentre (r.getWidth(), second ? 76.0f : 54.0f);
         const auto line = [&] (const juce::String& t, float height, juce::Colour c, juce::Font f)
@@ -334,14 +350,25 @@ private:
                 safe->tell (safe->ctx.session.loadCapture (f.getResult()));
         });
     }
-    void step (int direction) { tell (ctx.session.stepCapture (direction)); }
+    void step (int direction)
+    {
+        if (ctx.session.capture().tone.id == 0)
+            return tell (ctx.session.stepCapture (direction));
+        ctx.session.stepTone (direction, [safe = SafePointer<CaptureDisplay> (this)] (const juce::String& error)
+        {
+            if (safe != nullptr)
+                safe->tell (error);
+        });
+    }
     void tell (const juce::String& error) { if (error.isNotEmpty()) ctx.notice (error); }
 
     Context& ctx;
     Button previous { {}, Icon::previous, Button::Look::plain }, next { {}, Icon::next, Button::Look::plain },
-           load { "Load", Icon::folder }, remove { {}, Icon::trash, Button::Look::plain };
+           load { "Load", Icon::folder }, remove { {}, Icon::trash, Button::Look::plain }, get { "Get it from TONE3000" };
     CaptureText text { {}, {}, false, 0.0f };
     juce::String origin { "?" };
+    juce::int64 tone = 0;
+    juce::Image photo; // of the set at TONE3000
     int wait = 0;
     std::unique_ptr<juce::FileChooser> chooser;
 };
@@ -678,7 +705,11 @@ CaptureText::CaptureText (const Session::UserFile& file, const std::optional<Amp
         details = file.error;
         return;
     }
-    juce::StringArray facts { juce::String (info->sampleRate * 0.001, 1).replace (".0", "") + " kHz" }, warnings;
+    juce::StringArray facts, warnings;
+    if (file.tone.id != 0)
+        facts = { "TONE3000", "by " + file.tone.creator, file.tone.title };
+    else
+        facts.add (juce::String (info->sampleRate * 0.001, 1).replace (".0", "") + " kHz");
     if (! info->knowsLevel)
         facts.add ("No input level");
     if (info->hasCabinet && cabinetOn)

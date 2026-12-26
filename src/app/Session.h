@@ -3,6 +3,7 @@
 #include "Names.h"
 #include "Parameter.h"
 #include "Settings.h"
+#include "Tone3000.h"
 #include <juce_events/juce_events.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <bitset>
@@ -63,6 +64,8 @@ public:
         juce::String stored;  // file name inside irFolder() or captureFolder()
         juce::String error;
         juce::String origin;  // where the player chose it, for the buttons < and >; never in presets
+        Tone3000::Tone tone;  // the set at TONE3000 it was downloaded from; presets name it instead of carrying the file
+        juce::int64 model = 0;
         bool operator== (const UserFile& o) const { return name == o.name && stored == o.stored && error == o.error; }
     };
     static constexpr int kCaptureFile = 2;
@@ -125,12 +128,27 @@ public:
     UserFile capture() const { return ir (kCaptureFile); }
     /** Nothing while no model is loaded. */
     std::optional<AmpCapture::Info> captureInfo() const;
+    /** The model comes from TONE3000 and is not on this computer yet. */
+    bool captureMissing() const { const auto f = capture(); return f.tone.id != 0 && f.error.isNotEmpty(); }
     /** Also switches to the amp. When the file cannot be used the old model stays; returns the reason for the user. */
     juce::String loadCapture (const juce::File&);
     void clearCapture();
     /** The next file (1) or the one before (-1) in the folder the model came from; those that cannot be used are passed over. */
     juce::String stepCapture (int direction);
     bool canStepCapture() const { return juce::File::isAbsolutePath (capture().origin) && juce::File (capture().origin).getParentDirectory().isDirectory(); }
+    // --- TONE3000 --------------------------------------------------------------------------------------------------------
+    using Told = std::function<void (const juce::String& error)>;
+    /** Made when somebody asks for it: before that nothing can go online. */
+    Tone3000& tones();
+    void setTones (std::unique_ptr<Tone3000> t) { online = std::move (t); }
+    /** Downloads a model of the set and plays it. The first one of another set also switches our cabinet, off when the models
+        have one of their own. missing: brings back the file of the sound that is open and changes nothing else.
+        When the player chooses something else meanwhile the model comes too late: nothing happens, nobody is told. */
+    void playTone (const Tone3000::Set&, int index, bool missing, Told);
+    /** The next model of the set that plays (1) or the one before (-1). */
+    void stepTone (int direction, Told);
+    juce::int64 toneLoading() const { return loading.first == wish ? loading.second : 0; } // id of the model on its way
+
     /** The amp that is heard, Chain::kCapture included, and the way to choose one: a single step of the history. */
     int amp() const noexcept { return on (Pid::capOn) ? Chain::kCapture : index (Pid::ampSelect); }
     void setAmp (int);
@@ -200,6 +218,7 @@ private:
     void push (const juce::String& text);
     void apply (const Values&, const UserFiles&, bool respectLocks);
     void setFile (int slot, const UserFile&);
+    static juce::String storeCapture (const juce::MemoryBlock&, juce::String& stored);
     static juce::File folderOf (int slot) { return slot == kCaptureFile ? captureFolder() : irFolder(); }
     void changed() { changes.sendChangeMessage(); }
     void tellHost() { if (edited) edited(); }
@@ -229,6 +248,11 @@ private:
     Values presetValues;                  // what presetModified() compares with, presetFiles too
     UserFiles userFiles, presetFiles;
     AmpCapture::ModelPointer captureModel;
+    std::unique_ptr<Tone3000> online;
+    Tone3000::Set toneSet;                            // the last one that was played from
+    std::map<juce::int64, juce::String> toneFiles;    // model and its copy, for the way back without another download
+    std::atomic<int> wish { 0 };                      // counts what the player chooses for the amp
+    std::pair<int, juce::int64> loading { -1, 0 };    // the wish it belongs to, model
 
     std::vector<MidiRule> rules;
     juce::String learnTarget;

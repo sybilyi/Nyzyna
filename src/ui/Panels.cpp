@@ -324,8 +324,12 @@ private:
 class PresetPanel final : public SessionPanel, private juce::Timer
 {
 public:
-    explicit PresetPanel (Context& c) : SessionPanel (c, "Presets", 660, 550), list (40)
+    PresetPanel (Context& c, PresetTab first) : SessionPanel (c, "Presets", kWide, kHigh), list (40)
     {
+        mine.setBounds (128, 16, 110, 30);
+        online.setBounds (244, 16, 100, 30);
+        mine.onClick = [this] { show (PresetTab::mine); };
+        online.onClick = [this] { show (PresetTab::tones); };
         search.setBounds (24, 62, 380, 32);
         search.setFont (font (13.5f));
         search.setIndents (12, 8);
@@ -376,17 +380,18 @@ public:
             g.drawText ((p.factory ? juce::String ("factory") : juce::String ("user")) + (p.tags.isEmpty() ? juce::String() : u8 ("  ·  ") + p.tags.joinIntoString (", ")),
                         r.withTrimmedLeft (330.0f), juce::Justification::centredLeft);
         };
-        for (juce::Component* k : std::initializer_list<juce::Component*> { &search, &likes, &exporter, &list })
+        for (juce::Component* k : std::initializer_list<juce::Component*> { &mine, &online, &search, &likes, &exporter, &list })
             addAndMakeVisible (k);
         ctx.session.rescanIfChanged();
         refresh();
+        show (first);
         startTimer (1000);
     }
 
     void paint (juce::Graphics& g) override
     {
         Panel::paint (g);
-        if (rows.empty())
+        if (rows.empty() && tones == nullptr)
         {
             g.setColour (colour::dim);
             g.setFont (font (14.0f));
@@ -396,7 +401,33 @@ public:
     }
 
 private:
+    static constexpr int kWide = 660, kHigh = 550;
+
     void timerCallback() override { ctx.session.rescanIfChanged(); }
+
+    /** The own presets or TONE3000, which needs more room. */
+    void show (PresetTab tab)
+    {
+        const bool own = tab == PresetTab::mine;
+        mine.setToggleState (own, juce::dontSendNotification);
+        online.setToggleState (! own, juce::dontSendNotification);
+        if (own == (tones == nullptr))
+            return;
+        tones = own ? nullptr : makeToneTab (ctx, tab == PresetTab::missingTone);
+        for (juce::Component* k : std::initializer_list<juce::Component*> { &search, &likes, &exporter, &list })
+            k->setVisible (own);
+        for (auto& b : chips)
+            b->setVisible (own);
+        const auto centre = getBounds().getCentre();
+        setSize (own ? kWide : kToneTabWidth, own ? kHigh : kToneTabHeight + 56);
+        setCentrePosition (centre);
+        if (tones != nullptr)
+        {
+            tones->setTopLeftPosition (0, 56);
+            addAndMakeVisible (*tones);
+        }
+        repaint();
+    }
 
     void refresh() override
     {
@@ -420,7 +451,8 @@ private:
                 b->setClickingTogglesState (true);
                 b->setBounds (x, y, w, 28);
                 b->onClick = [this] { filter(); };
-                addAndMakeVisible (*b);
+                addChildComponent (*b);
+                b->setVisible (tones == nullptr);
                 x += w + 6;
             }
             list.setBounds (16, y + 40, 628, 390 - y + 104);
@@ -461,6 +493,8 @@ private:
         });
     }
 
+    Button mine { "My presets", {}, Button::Look::outline }, online { "TONE3000", {}, Button::Look::outline };
+    std::unique_ptr<juce::Component> tones; // while its tab is open
     juce::TextEditor search;
     Button likes { "Favourites", Icon::heart, Button::Look::outline }, exporter { "Export", {}, Button::Look::outline };
     juce::StringArray tags;
@@ -473,7 +507,7 @@ private:
 class SavePanel final : public Panel
 {
 public:
-    explicit SavePanel (Context& c) : Panel (c, "Save Preset", 460, 262)
+    SavePanel (Context& c, const juce::String& suggestion) : Panel (c, "Save Preset", 460, 262)
     {
         const auto* p = ctx.session.currentPreset();
         for (auto* e : { &name, &tags })
@@ -493,6 +527,11 @@ public:
         {
             name.setText (p->factory ? p->name + " (mine)" : p->name, false);
             tags.setText (p->tags.joinIntoString (", "), false);
+        }
+        if (suggestion.isNotEmpty())
+        {
+            name.setText (suggestion.substring (0, 80).trim(), false);
+            tags.clear();
         }
         name.onTextChange = [this] { ask ({}); };
         save.setBounds (316, 208, 120, 34);
@@ -833,11 +872,62 @@ private:
     Button main { "Check for updates" }, page { "Download page", {}, Button::Look::outline };
 };
 
+/** The account at TONE3000. */
+class ToneRow final : public juce::Component, private juce::ChangeListener
+{
+public:
+    explicit ToneRow (Context& c) : ctx (c), tones (c.session.tones())
+    {
+        button.setTitle ("TONE3000 account");
+        button.onClick = [this]
+        {
+            if (tones.state() == Tone3000::State::signedIn)
+                return tones.signOut();
+            juce::MessageManager::callAsync ([safe = SafePointer<ToneRow> (this)] // the panel around this button closes
+            {
+                if (safe != nullptr)
+                    safe->ctx.open (makePresetPanel (safe->ctx, PresetTab::tones));
+            });
+        };
+        addAndMakeVisible (button);
+        tones.changes.addChangeListener (this);
+        tones.look();
+        changeListenerCallback (nullptr);
+    }
+    ~ToneRow() override { tones.changes.removeChangeListener (this); }
+
+    void resized() override { button.setBounds (getLocalBounds().removeFromRight (150).withSizeKeepingCentre (150, 32)); }
+
+    void paint (juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().withRight (button.getX() - 12).withSizeKeepingCentre (button.getX() - 12, 38);
+        const bool in = tones.state() == Tone3000::State::signedIn;
+        g.setColour (colour::ink);
+        g.setFont (font (14.0f, Weight::medium));
+        g.drawText ("TONE3000", r.removeFromTop (20), juce::Justification::centredLeft);
+        g.setColour (in ? colour::reed : colour::dim);
+        g.setFont (font (12.5f));
+        g.drawText (! in ? juce::String ("Models of real amps, found and loaded in Presets.") : tones.user().isEmpty() ? juce::String ("You are signed in.") : "Signed in as @" + tones.user() + ".",
+                    r, juce::Justification::centredLeft);
+    }
+
+private:
+    void changeListenerCallback (juce::ChangeBroadcaster*) override
+    {
+        button.setButtonText (tones.state() == Tone3000::State::signedIn ? juce::String ("Sign out") : u8 ("Sign in…"));
+        repaint();
+    }
+
+    Context& ctx;
+    Tone3000& tones;
+    Button button { "Sign in", {}, Button::Look::outline };
+};
+
 class AudioPanel final : public Panel, public Live, private juce::ChangeListener
 {
 public:
     AudioPanel (Context& c, AudioHost& a)
-        : Panel (c, "Audio Settings", 640, c.session.updater != nullptr ? 614 : 540), host (a), level (c, [&a] { return a.inputPeak(); }), render (c)
+        : Panel (c, "Audio Settings", 640, c.session.updater != nullptr ? 676 : 602), host (a), level (c, [&a] { return a.inputPeak(); }), render (c)
     {
         Chooser* const all[] { &type, &output, &outputPair, &input, &channel, &rate, &buffer };
         for (int i = 0; i < kRows; ++i)
@@ -906,10 +996,12 @@ public:
         addAndMakeVisible (level);
         render.setBounds (switchAt (24, 496, 560, 26));
         addAndMakeVisible (render);
+        account.setBounds (24, 538, 592, 56);
+        addAndMakeVisible (account);
         if (ctx.session.updater != nullptr)
         {
             update = std::make_unique<UpdateRow> (c, *ctx.session.updater);
-            update->setBounds (24, 542, 592, 56);
+            update->setBounds (24, 604, 592, 56);
             addAndMakeVisible (*update);
         }
         ctx.live.add (this);
@@ -960,11 +1052,10 @@ public:
                               : host.choice().buffer > 256 ? "This delay can be felt while playing: try a buffer of 64 or 128."
                                                            : "If you hear clicks, increase the buffer."), r, juce::Justification::bottomLeft, 2);
         caption (g, "Level", { 560, 322, 64, 16 }, juce::Justification::centred);
+        g.setColour (colour::line);
+        g.fillRect (24, 531, 592, 1);
         if (update != nullptr)
-        {
-            g.setColour (colour::line);
-            g.fillRect (24, 533, 592, 1);
-        }
+            g.fillRect (24, 599, 592, 1);
     }
 
 private:
@@ -1053,6 +1144,7 @@ private:
     Button panel { "Driver", {}, Button::Look::outline };
     Meter level;
     RenderSwitch render;
+    ToneRow account { ctx };
     std::unique_ptr<UpdateRow> update;
     int wait = 0;
 };
@@ -1091,7 +1183,7 @@ public:
         g.setColour (colour::dim);
         g.drawText ("Bass guitar processor, version " JucePlugin_VersionString, 146, 122, 340, 22, juce::Justification::centredLeft);
         g.setColour (colour::ink);
-        g.drawFittedText (u8 ("Free software under the GNU AGPLv3. No registration, no ads. It goes online only when you check for updates.\n\n"
+        g.drawFittedText (u8 ("Free software under the GNU AGPLv3. No registration, no ads. It goes online only when you check for updates or open TONE3000.\n\n"
                               "All amps, cabinets and pedals are original models. No recordings of other devices were used.\n\n"
                               "Built with JUCE 9. Typeface: Geologica (SIL OFL 1.1). VST is a trademark of Steinberg Media Technologies GmbH."),
                           28, 188, 464, 134, juce::Justification::topLeft, 9);
@@ -1104,7 +1196,7 @@ std::unique_ptr<Panel> makeTunerPanel (Context& c) { return std::make_unique<Tun
 std::unique_ptr<Panel> makeMidiPanel (Context& c) { return std::make_unique<MidiPanel> (c); }
 std::unique_ptr<Panel> makeMetronomePanel (Context& c) { return std::make_unique<MetronomePanel> (c); }
 std::unique_ptr<Panel> makeHistoryPanel (Context& c) { return std::make_unique<HistoryPanel> (c); }
-std::unique_ptr<Panel> makePresetPanel (Context& c) { return std::make_unique<PresetPanel> (c); }
+std::unique_ptr<Panel> makePresetPanel (Context& c, PresetTab tab) { return std::make_unique<PresetPanel> (c, tab); }
 
 void openPresetFolder (Context& c)
 {
@@ -1113,7 +1205,7 @@ void openPresetFolder (Context& c)
     else if (! c.openFolder (Session::presetFolder()))
         c.notice ("Could not open " + Session::presetFolder().getFullPathName());
 }
-std::unique_ptr<Panel> makeSavePanel (Context& c) { return std::make_unique<SavePanel> (c); }
+std::unique_ptr<Panel> makeSavePanel (Context& c, const juce::String& suggestion) { return std::make_unique<SavePanel> (c, suggestion); }
 std::unique_ptr<Panel> makeAboutPanel (Context& c) { return std::make_unique<AboutPanel> (c); }
 std::unique_ptr<Panel> makeSettingsPanel (Context& c)
 {

@@ -4,7 +4,7 @@
 #   engine  the whole sound chain
 root="$(cd "$(dirname "$0")/.." && pwd)"; cd "$root"; kind="${1:-app}"; exe="${NYZ_BUILD:-build/rel}/nyz_${kind}_tests.exe"; mkdir -p build/log
 names=$(grep -ho '^TEST (\w*' "tests/$kind"/*.cpp | sed 's/TEST (//' | grep -E "${2:-.}")
-timed='^processor_load$|_quickly_' # these measure time: one by one, after all others
+timed='^processor_load$|^instances_share_|_quickly_' # these measure time: one by one, after all others
 bad=0
 run() # all tests named here at once
 {

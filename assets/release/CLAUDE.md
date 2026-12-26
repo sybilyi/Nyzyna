@@ -58,7 +58,8 @@ One JSON text in UTF-8:
 - Own impulse response: `"ir": [{ "name": "Room", "data": "<the WAV file in standard Base64>" }, {}]`, first entry for mic A,
   second for mic B, plus `"micA.source": 9`. WAV, mono or stereo, up to 30 s, the first 0.2 s are used.
 - Model of an amp the player has as a file: `"nam": { "name": "My Amp", "data": "<the .nam file in standard Base64>" }`, plus
-  `"capture.on": 1`. When it was made with a cabinet, add `"cab.on": 0`.
+  `"capture.on": 1`. When it was made with a cabinet, add `"cab.on": 0`. The key `tone3000` instead names a model the player loaded
+  from TONE3000: copy it unchanged from a preset of theirs, never invent one.
 
 Check every file (PowerShell, in the presets folder, with the name of your file in the first line; where there is no PowerShell,
 compare every id and range with section 5 in your own way):
