@@ -1,4 +1,4 @@
-NYZYNA 1.4.3
+NYZYNA 1.4.4
 Bass guitar processor for Windows 10 and 11, 64 bit
 ====================================================
 
