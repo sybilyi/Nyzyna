@@ -1,0 +1,4 @@
+// Found before the standard header of this name while the NAM library is compiled: its checks stay in release builds.
+#include "guard.h"
+#undef assert
+#define assert(x) ((x) ? (void) 0 : nyz::brokenModel())

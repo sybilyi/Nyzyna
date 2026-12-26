@@ -10,9 +10,22 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>") # no red
 set(JUCE_DIR "${CMAKE_SOURCE_DIR}/third_party/JUCE" CACHE PATH "JUCE 9.0.7, patched by scripts/patch_juce.py")
 add_subdirectory("${JUCE_DIR}" JUCE EXCLUDE_FROM_ALL)
 
+# --- Player for .nam files: NeuralAmpModelerCore 0.6.2 and Eigen, patched by scripts/patch_nam.py ---------------------
+set(NAM_DIR "${CMAKE_SOURCE_DIR}/third_party/nam")
+set(NAM_INCLUDES "${NAM_DIR}" "${NAM_DIR}/NAM" "${NAM_DIR}/Dependencies/nlohmann" "${CMAKE_SOURCE_DIR}/third_party/eigen")
+list(TRANSFORM NAM_INCLUDES PREPEND "/external:I" OUTPUT_VARIABLE NAM_FLAGS)
+list(PREPEND NAM_FLAGS "/external:W0" "/I${CMAKE_SOURCE_DIR}/src/dsp/nam" "/FI${CMAKE_SOURCE_DIR}/src/dsp/nam/guard.h") # its checks throw
+set(NAM_PARTS activations conv1d dsp get_dsp lstm nam_file ring_buffer util wav wavenet/model wavenet/slimmable)
+list(TRANSFORM NAM_PARTS REPLACE "(.+)" "${NAM_DIR}/NAM/\\1.cpp")
+add_library(nyznam STATIC ${NAM_PARTS})
+target_compile_options(nyznam PRIVATE /utf-8 /W0 /fp:precise /bigobj ${NAM_FLAGS})
+target_compile_definitions(nyznam PRIVATE NOMINMAX _USE_MATH_DEFINES)
+
 # --- Sound: no JUCE in here ------------------------------------------------------------------------------------------
 file(GLOB NYZ_DSP CONFIGURE_DEPENDS src/dsp/*.cpp src/engine/*.cpp)
 add_library(nyzdsp STATIC ${NYZ_DSP})
+set_source_files_properties(src/dsp/AmpCapture.cpp PROPERTIES COMPILE_OPTIONS "/bigobj;${NAM_FLAGS}")
+target_link_libraries(nyzdsp PRIVATE nyznam)
 target_include_directories(nyzdsp PUBLIC src)
 target_compile_options(nyzdsp PUBLIC /utf-8 PRIVATE /W4 /permissive- /fp:precise)
 target_compile_definitions(nyzdsp PUBLIC NOMINMAX _USE_MATH_DEFINES)
@@ -55,6 +68,15 @@ target_link_libraries(Nyzyna
 file(GLOB NYZ_TESTS CONFIGURE_DEPENDS tests/engine/*.cpp)
 add_executable(nyz_engine_tests tests/harness/main.cpp ${NYZ_TESTS})
 target_link_libraries(nyz_engine_tests PRIVATE nyzdsp)
+target_compile_definitions(nyz_engine_tests PRIVATE NYZ_NAM_DIR="${NAM_DIR}" NYZ_NAM_RENDER="$<TARGET_FILE:nam_render>")
+
+# The library's own command line tool, the yardstick for our player
+file(GLOB NAM_ALL "${NAM_DIR}/NAM/*.cpp" "${NAM_DIR}/NAM/wavenet/*.cpp")
+add_executable(nam_render "${NAM_DIR}/tools/render.cpp" "${CMAKE_SOURCE_DIR}/third_party/audiodsptools/dsp/wav.cpp" ${NAM_ALL})
+target_include_directories(nam_render PRIVATE "${CMAKE_SOURCE_DIR}/third_party/audiodsptools/dsp" ${NAM_INCLUDES})
+target_compile_options(nam_render PRIVATE /utf-8 /W0 /bigobj)
+target_compile_definitions(nam_render PRIVATE NOMINMAX _USE_MATH_DEFINES)
+add_dependencies(nyz_engine_tests nam_render)
 
 file(GLOB NYZ_APP_TESTS CONFIGURE_DEPENDS tests/app/*.cpp)
 add_executable(nyz_app_tests ${NYZ_APP_TESTS})
