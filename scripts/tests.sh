@@ -4,7 +4,9 @@
 #   engine  the whole sound chain
 root="$(cd "$(dirname "$0")/.." && pwd)"; cd "$root"; kind="${1:-app}"; exe="${NYZ_BUILD:-build/rel}/nyz_${kind}_tests.exe"; mkdir -p build/log
 names=$(grep -ho '^TEST (\w*' "tests/$kind"/*.cpp | sed 's/TEST (//' | grep -E "${2:-.}")
-timed='^processor_load$|^instances_share_|_quickly_' # these measure time: one by one, after all others
+sound=$(awk '/^TEST/ { name = $2; gsub(/[()]/, "", name) } (/^TEST/ && FILENAME ~ /test_audio/) || /AudioHost host/ { print name }' "tests/$kind"/*.cpp | sort -u | paste -sd '|')
+# One by one, after all others: these measure time, and those open the sound card and MIDI. Many at once may hang the MIDI service of Windows.
+timed="^processor_load$|^instances_share_|_quickly_|^(${sound:-none})\$"
 bad=0
 run() # all tests named here at once
 {

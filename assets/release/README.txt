@@ -59,10 +59,11 @@ PRESETS MADE BY CLAUDE
                                 file and open it with the three dots > "Import preset"
 
 NEW VERSIONS
-  When you open Settings, the program asks GitHub for the newest version. "Update" downloads
-  it and puts it in the place of this program; without this button nothing is downloaded.
-  Your presets and settings stay. Nyzyna goes online only for this and for TONE3000, and
-  sends nothing about you to GitHub. The plug-in is updated by hand: download
+  When the program starts, it asks GitHub once for the newest version and tells you when
+  there is one. Settings > "Update" downloads it and puts it in the place of this program;
+  without this button nothing is downloaded. Your presets and settings stay. Nyzyna goes
+  online only for this and for TONE3000, and sends nothing about you to GitHub. The plug-in
+  never looks for updates, it is updated by hand: download
   the ZIP file and run "Install VST3.cmd" again
     https://github.com/sybilyi/Nyzyna/releases/latest
 

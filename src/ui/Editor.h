@@ -31,6 +31,7 @@ private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     /** Opens the settings with the reason why there is no sound, once for each problem. */
     void showAudioProblem();
+    void showUpdate();
     int largestSize() const;
 
     Processor& processor;
@@ -40,6 +41,8 @@ private:
     juce::TooltipWindow tooltips { this, 600 };
     juce::VBlankAttachment vblank;
     AudioHost* const audio = ctx.session.audio; // standalone only
+    Updater* const updater = ctx.session.updater; // the same
+    bool updateShown = false;
     juce::String problem;                       // the last one that was shown
     int size = -1;
     double lastFrame = 0.0;

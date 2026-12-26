@@ -46,10 +46,10 @@ amp > cabinet > equaliser > Doubler > Chorus > Delay > Reverb > Output > metrono
   A program change without an assignment opens the preset with that number in the list: factory ones first, then own ones by name.
 - **Test Bass** plays a built-in bass line instead of the input.
 - **Settings** (program only): driver (ASIO and Windows audio), output, pair of output channels, input, input channel, sample rate, buffer, latency,
-  updates: asks GitHub when the player opens Settings or presses `Check for updates`; `Update` downloads, checks size and SHA-256, replaces the running program, offers a restart.
+  updates: asks GitHub once at the start of the program and on `Check for updates`; `Update` downloads, checks size and SHA-256, replaces the running program, offers a restart.
 - **Files:** `%APPDATA%\Nyzyna` holds `Presets` (or the folder of your choice), `IR`, `NAM`, `settings.xml` and `state.json`. The environment variable `NYZYNA_HOME` names
   another folder instead, useful for tests. `TONE3000` in it has the encrypted sign-in and photos.
-  The program goes online only for updates (Settings) and TONE3000.
+  The program goes online only for updates and TONE3000, the plug-in only for TONE3000.
 
 ## 4. Code, build, tests
 

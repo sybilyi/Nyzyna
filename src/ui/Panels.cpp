@@ -870,7 +870,7 @@ private:
 
     Context& ctx;
     Updater& updater;
-    bool pressed = false; // a player without the internet, who only opened the settings, gets no alarm
+    bool pressed = false; // being offline at the start is no alarm
     Button main { "Check for updates" }, page { "Download page", {}, Button::Look::outline };
 };
 
@@ -1185,7 +1185,7 @@ public:
         g.setColour (colour::dim);
         g.drawText ("Bass guitar processor, version " JucePlugin_VersionString, 146, 122, 340, 22, juce::Justification::centredLeft);
         g.setColour (colour::ink);
-        g.drawFittedText (u8 ("Free software under the GNU AGPLv3. No registration, no ads. It goes online only to look for updates when you open Settings, and for TONE3000.\n\n"
+        g.drawFittedText (u8 ("Free software under the GNU AGPLv3. No registration, no ads. It goes online only to look for a new version at the start, and for TONE3000.\n\n"
                               "All amps, cabinets and pedals are original models. No recordings of other devices were used.\n\n"
                               "Built with JUCE 9. Typeface: Geologica (SIL OFL 1.1). VST is a trademark of Steinberg Media Technologies GmbH."),
                           28, 188, 464, 134, juce::Justification::topLeft, 9);

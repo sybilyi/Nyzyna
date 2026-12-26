@@ -10,7 +10,13 @@ int main (int argc, char** argv)
     {
         bool wanted = argc < 2;
         for (int i = 1; i < argc; ++i)
-            wanted = wanted || t.name.find (argv[i]) != std::string::npos;
+        {
+            const std::string name = argv[i];
+            bool whole = false; // the name of a test means this test, anything else is a part of names
+            for (auto& other : check::all())
+                whole = whole || other.name == name;
+            wanted = wanted || (whole ? t.name == name : t.name.find (name) != std::string::npos);
+        }
         if (! wanted)
             continue;
 

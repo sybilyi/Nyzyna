@@ -468,12 +468,7 @@ public:
         metronomePlay.onClick = [this] { ctx.session.metronomeOn = ! ctx.session.metronomeOn; };
         bass.setTooltip ("A bass performance instead of your input: try sounds without an instrument");
         bass.onClick = [this] { ctx.session.testBass = ! ctx.session.testBass; };
-        settings.onClick = [this]
-        {
-            ctx.open (makeSettingsPanel (ctx));
-            if (auto* u = ctx.session.updater; u != nullptr && u->state() != Updater::State::available)
-                u->check(); // the download waits for the button
-        };
+        settings.onClick = [this] { ctx.open (makeSettingsPanel (ctx)); };
         size.setTitle ("Window size");
         size.onClick = [this] { sizeMenu(); };
         for (juce::Component* k : std::initializer_list<juce::Component*> { &tuner, &live, &midi, &tap, &tempo, &bass, &settings, &size })
@@ -627,6 +622,7 @@ public:
     void show (const juce::String& t)
     {
         text = t;
+        setTitle (t);
         const int w = juce::jmin (760, juce::roundToInt (textWidth (font (13.5f, Weight::medium), t)) + 40);
         setBounds ((kWidth - w) / 2, kBarTop - 54, w, 38);
         setVisible (true);
@@ -804,6 +800,12 @@ Editor::Editor (Processor& p) : AudioProcessorEditor (p), processor (p), ctx { p
     setResizable (false, false);
     setOpaque (true); // root covers everything
     showAudioProblem();
+    if (updater != nullptr)
+    {
+        updater->changes.addChangeListener (this);
+        if (updater->state() == Updater::State::idle)
+            updater->check(); // once, at the start of the program; the download waits for the button in Settings
+    }
     vblank = juce::VBlankAttachment (this, [this] { frame(); });
 }
 
@@ -813,6 +815,8 @@ Editor::~Editor()
     ctx.session.changes.removeChangeListener (this);
     if (audio != nullptr)
         audio->changes.removeChangeListener (this);
+    if (updater != nullptr)
+        updater->changes.removeChangeListener (this);
     ctx.session.learn ({});
     root->close();
     root->screen = nullptr;
@@ -857,6 +861,17 @@ void Editor::changeListenerCallback (juce::ChangeBroadcaster*)
     if (const int wanted = ctx.session.windowSize.load(); wanted >= 0 && wanted != size)
         setWindowSize (juce::jlimit (0, 4, juce::jmin (wanted, largestSize())));
     showAudioProblem();
+    showUpdate();
+}
+
+/** Says it once. Settings have a row of their own for it. */
+void Editor::showUpdate()
+{
+    if (updateShown || updater == nullptr || updater->state() != Updater::State::available)
+        return;
+    updateShown = true;
+    if (root->panel == nullptr || root->panel->getTitle() != "Audio Settings")
+        root->notice.show ("Version " + updater->version() + " is available. Open Settings to update.");
 }
 
 void Editor::showAudioProblem()

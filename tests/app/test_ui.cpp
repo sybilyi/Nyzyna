@@ -427,7 +427,7 @@ TEST (audio_problem_opens_the_settings)
         App::pump (50);
         CHECK (find (*w.editor, "Audio Settings") != nullptr);
     }
-    CHECK (asked == 0 && updater.state() == Updater::State::idle); // the player did not open them: nothing goes online
+    CHECK (asked == 1); // two windows, one question
     app.session.audio = nullptr;
     app.session.updater = nullptr;
 }

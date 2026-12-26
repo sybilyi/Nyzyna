@@ -5,8 +5,8 @@
 namespace nyz
 {
 
-/** Looks for a newer version of the program and puts it in the place of the running one. It asks GitHub when the player opens
-    the settings or presses the button, never at the start; nothing about the player or the computer is sent.
+/** Looks for a newer version of the program and puts it in the place of the running one. It asks GitHub once
+    at the start and when the player presses the button; nothing about the player or the computer is sent.
 
     A thread of its own does the work. Everything here belongs to the message thread, `changes` fires on it too.
 */
