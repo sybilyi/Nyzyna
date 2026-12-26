@@ -576,6 +576,7 @@ public:
             addChildComponent (*devices.back());
         }
 
+        warm = ctx.session.on (Pid::a300Power) ? 1.0f : 0.0f; // the screen is made anew each time it opens, the amp was on before
         devices[0]->glow = [this]
         {
             const bool on = ctx.session.on (Pid::a300Power);
@@ -631,6 +632,8 @@ public:
         clean.setToggleState (true, juce::dontSendNotification);
         addChildComponent (clean);
         addChildComponent (path);
+        for (auto& d : devices)
+            d->tick(); // the first picture has the light already
         ctx.live.add (this);
         tick();
     }

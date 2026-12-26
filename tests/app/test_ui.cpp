@@ -378,6 +378,51 @@ TEST (pictures_stay_while_the_window_grows)
     }
 }
 
+TEST (tubes_of_a_running_amp_are_lit_at_once)
+{
+    App app;
+    Window w (app);
+    w.editor->setWindowSize (2);
+    w.save ("tubes_first");
+    const auto light = [&] // of the tubes, 0..255
+    {
+        const auto image = w.editor->createComponentSnapshot ({ 110, 250, 980, 220 }, true, 1.0f);
+        double sum = 0.0;
+        for (int y = 0; y < image.getHeight(); ++y)
+            for (int x = 0; x < image.getWidth(); ++x)
+                sum += image.getPixelAt (x, y).getRed();
+        return sum / (image.getWidth() * image.getHeight());
+    };
+    const auto comeBack = [&] { w.editor->showSection (0); w.frames (3); w.editor->showSection (1); };
+
+    w.frames (200);
+    const double hot = light();
+    comeBack();
+    const double back = light(); // the very first picture
+    w.frames (20);
+    const double later = light();
+
+    app.session.set (Pid::a300Power, 0.0f);
+    w.frames (200);
+    const double cold = light();
+    comeBack();
+    const double stillCold = light();
+    app.session.set (Pid::a300Power, 1.0f); // the switch itself still heats them slowly
+    w.frames (5);
+    const double heating = light();
+    w.frames (200);
+    const double hotAgain = light();
+    INFO ("on " << hot << ", back " << back << ", later " << later << "; off " << cold << ", back " << stillCold << "; switched on " << heating << ", at the end " << hotAgain);
+
+    const double all = hot - cold;
+    CHECK_MSG (all > 3.0, "the light can be measured");
+    CHECK_MSG (std::abs (back - hot) < 0.03 * all, "lit at once");
+    CHECK_MSG (std::abs (later - hot) < 0.03 * all, "and it stays so");
+    CHECK_MSG (std::abs (stillCold - cold) < 0.03 * all, "an amp that is off stays dark");
+    CHECK_MSG (heating - cold < 0.5 * all, "slowly after the switch");
+    CHECK_MSG (std::abs (hotAgain - hot) < 0.03 * all, "as bright as before");
+}
+
 TEST (every_control_has_a_name)
 {
     App app;
