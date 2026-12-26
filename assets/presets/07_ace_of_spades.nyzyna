@@ -1,0 +1,38 @@
+{
+  "format": 1,
+  "name": "Ace of Spades",
+  "tags": [
+    "metal",
+    "motorhead",
+    "overdrive",
+    "pick"
+  ],
+  "params": {
+    "amp.select": 0,
+    "gate.on": 1,
+    "gate.threshold": -64,
+    "overdrive.on": 1,
+    "overdrive.drive": 52,
+    "overdrive.tone": 62,
+    "overdrive.level": 68,
+    "amp300.gain": 8,
+    "amp300.bass": 0.5,
+    "amp300.mid": 10,
+    "amp300.treble": 4,
+    "amp300.master": 8,
+    "cab.type": 1,
+    "cab.tweeter": 0,
+    "micA.source": 0,
+    "micA.position": 22,
+    "micA.distance": 20,
+    "eq9.hpf": 85,
+    "eq9.band2": -4,
+    "eq9.band3": -4,
+    "eq9.band5": 2,
+    "eq9.band6": 5,
+    "eq9.band7": 4,
+    "eq9.band8": 2,
+    "eq9.lpf": 8500,
+    "out.gain": 3.0
+  }
+}

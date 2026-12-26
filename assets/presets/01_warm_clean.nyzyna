@@ -1,0 +1,38 @@
+{
+ "format": 1,
+ "name": "Warm Clean",
+ "tags": [
+  "clean",
+  "warm",
+  "fingers"
+ ],
+ "params": {
+  "amp.select": 0,
+  "in.gain": 0,
+  "compressor.on": 1,
+  "compressor.comp": 38,
+  "compressor.level": 0,
+  "compressor.blend": 85,
+  "amp300.gain": 3.2,
+  "amp300.bass": 5.6,
+  "amp300.mid": 4.8,
+  "amp300.treble": 4.4,
+  "amp300.master": 5,
+  "cab.type": 0,
+  "cab.tweeter": 22,
+  "micA.source": 4,
+  "micA.position": 42,
+  "micA.distance": 35,
+  "micB.on": 1,
+  "micB.source": 1,
+  "micB.position": 30,
+  "micB.distance": 30,
+  "micB.level": -6,
+  "eq9.hpf": 32,
+  "eq9.band4": -1.2,
+  "eq9.band5": -0.7,
+  "eq9.band7": 0.7,
+  "eq9.band8": 0.5,
+  "out.gain": 8.8
+ }
+}

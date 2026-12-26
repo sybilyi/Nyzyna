@@ -1,0 +1,26 @@
+# Build output
+/build*/
+/dist/
+/out/
+
+# Third-party downloads (fetched by scripts/, never committed)
+/third_party/
+
+# Renders and scratch files that can be regenerated
+/assets/blender/cache/
+/assets/blender/preview/
+*.blend1
+__pycache__/
+
+# Local session data
+/raw-sessions/
+/.claude/
+/docs/
+
+# OS / IDE
+Thumbs.db
+desktop.ini
+.vs/
+.idea/
+*.user
+/release/

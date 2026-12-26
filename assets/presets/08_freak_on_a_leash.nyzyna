@@ -1,0 +1,42 @@
+{
+  "format": 1,
+  "name": "Freak on a Leash",
+  "tags": [
+    "metal",
+    "korn",
+    "slap",
+    "fingers"
+  ],
+  "params": {
+    "amp.select": 1,
+    "compressor.on": 1,
+    "compressor.comp": 55,
+    "compressor.blend": 100,
+    "drive.character": 1,
+    "drive.distortion": 0,
+    "drive.blend": 0,
+    "drive.master": 5,
+    "drive.bass": 5,
+    "drive.loMids": -9,
+    "drive.loMidsFreq": 1,
+    "drive.hiMids": 4,
+    "drive.hiMidsFreq": 2,
+    "drive.treble": 7,
+    "cab.type": 1,
+    "cab.tweeter": 100,
+    "micA.source": 4,
+    "micA.position": 20,
+    "micA.distance": 20,
+    "eq9.hpf": 30,
+    "eq9.band1": 2,
+    "eq9.band2": 3,
+    "eq9.band3": -3,
+    "eq9.band4": -8,
+    "eq9.band5": -9,
+    "eq9.band6": -5,
+    "eq9.band7": 0,
+    "eq9.band8": 4,
+    "eq9.band9": 6,
+    "out.gain": 8.7
+  }
+}

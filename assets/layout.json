@@ -1,0 +1,309 @@
+{
+  "unit": "design units, origin = top left of the device",
+  "pixelsPerUnit": 3,
+  "notes": [
+    "Device image file covers size plus margin: draw it at (deviceX - margin.l, deviceY - margin.t), width margin.l + w + margin.r, height margin.t + h + margin.b.",
+    "Draw order for a screen: all device shadow files first, then device image, then its tubeGlow or lineGlow over the same rectangle, then sprites (control x,y lands on the sprite anchor), then the glow sprites of lit lamps. All with normal alpha blending; glow strength = setOpacity.",
+    "Sprite frame and anchor are in image pixels, pixelsPerUnit pixels make one unit. Frames are laid out row by row, cols per row. Every frame has an empty border of at least 2 px.",
+    "A sprite is drawn at the scale control.size / sprite.size (1 everywhere at the moment). size is the diameter of the part.",
+    "Knob: frame = round(value * (frames - 1)), 0 = -135 degrees, frame 50 = straight up, 100 = +135 degrees.",
+    "view: floor (default) = lies on the floor, seen by the player from above the lower edge; standing = stands, seen from slightly above; front = seen straight on. A control must use a sprite of the same view as its device (bat and knob_drive on the floor, bat_s and knob_split standing).",
+    "Standing devices: the floor is the bottom of size, the last 10 units are the feet. The handle of amp300 and cab210 rises about 10 units above y = 0 into the top margin, so do not clip the picture to size.",
+    "states (toggles, footswitches, lamps): states[i] is the frame for value index i.",
+    "Cabinet: speakers x,y,r = centre and basket radius, coneRadius = edge of the paper (limit for dragging a microphone). Draw mic_ sprites at micScale; anchor = middle of the capsule, the soft shadow is part of the sprite.",
+    "Fader: x,y is the middle of the travel, travel is its length; value 1 is at y - travel / 2.",
+    "status: done = artwork exists, planned = coordinates are final, artwork follows."
+  ],
+  "devices": {
+    "compressor": {
+      "status": "done", "title": "Compressor", "kind": "pedal", "enamel": "#4F6977", "ink": "#F1EADB", "motif": "press",
+      "size": [164, 304], "margin": [40, 32, 56, 64],
+      "image": "img/compressor.webp", "shadow": "img/compressor_shadow.webp",
+      "name": { "x": 82, "y": 185, "size": 15.5 },
+      "controls": [
+        { "param": "comp",  "type": "knob", "sprite": "knob_pedal", "x": 46,  "y": 53,  "size": 46, "label": "Comp" },
+        { "param": "level", "type": "knob", "sprite": "knob_pedal", "x": 118, "y": 53,  "size": 46, "label": "Level" },
+        { "param": "blend", "type": "knob", "sprite": "knob_pedal", "x": 82,  "y": 122, "size": 46, "label": "Blend" },
+        { "param": "on",    "type": "lamp", "sprite": "lamp",       "x": 82,  "y": 210, "size": 15, "states": [0, 1] },
+        { "param": "on",    "type": "foot", "sprite": "foot",       "x": 82,  "y": 251, "size": 42, "states": [0, 1] }
+      ]
+    },
+    "autowah": {
+      "status": "done", "title": "Auto Wah", "kind": "pedal", "enamel": "#566E2F", "ink": "#F1EADB", "motif": "fan",
+      "size": [164, 304], "margin": [40, 32, 56, 64],
+      "image": "img/autowah.webp", "shadow": "img/autowah_shadow.webp",
+      "name": { "x": 82, "y": 185, "size": 17 },
+      "controls": [
+        { "param": "sensitivity", "type": "knob", "sprite": "knob_pedal", "x": 50,  "y": 50,  "size": 46, "label": "Sensitivity", "labelSize": 12 },
+        { "param": "range",       "type": "knob", "sprite": "knob_pedal", "x": 114, "y": 50,  "size": 46, "label": "Range" },
+        { "param": "attack",      "type": "knob", "sprite": "knob_pedal", "x": 50,  "y": 124, "size": 46, "label": "Attack" },
+        { "param": "decay",       "type": "knob", "sprite": "knob_pedal", "x": 114, "y": 124, "size": 46, "label": "Decay" },
+        { "param": "on",          "type": "lamp", "sprite": "lamp",       "x": 82,  "y": 210, "size": 15, "states": [0, 1] },
+        { "param": "on",          "type": "foot", "sprite": "foot",       "x": 82,  "y": 251, "size": 42, "states": [0, 1] }
+      ]
+    },
+    "digitalwah": {
+      "status": "done", "title": "Digital Wah", "kind": "pedal", "enamel": "#18706B", "ink": "#F1EADB", "motif": "terraces",
+      "size": [250, 304], "margin": [40, 32, 56, 64],
+      "image": "img/digitalwah.webp", "shadow": "img/digitalwah_shadow.webp",
+      "name": { "x": 125, "y": 185, "size": 17 },
+      "controls": [
+        { "param": "step1", "type": "fader", "sprite": "fader_cap", "x": 34,  "y": 102, "size": 18, "travel": 92 },
+        { "param": "step2", "type": "fader", "sprite": "fader_cap", "x": 60,  "y": 102, "size": 18, "travel": 92 },
+        { "param": "step3", "type": "fader", "sprite": "fader_cap", "x": 86,  "y": 102, "size": 18, "travel": 92 },
+        { "param": "step4", "type": "fader", "sprite": "fader_cap", "x": 112, "y": 102, "size": 18, "travel": 92 },
+        { "param": "step5", "type": "fader", "sprite": "fader_cap", "x": 138, "y": 102, "size": 18, "travel": 92 },
+        { "param": "step6", "type": "fader", "sprite": "fader_cap", "x": 164, "y": 102, "size": 18, "travel": 92 },
+        { "param": "step7", "type": "fader", "sprite": "fader_cap", "x": 190, "y": 102, "size": 18, "travel": 92 },
+        { "param": "step8", "type": "fader", "sprite": "fader_cap", "x": 216, "y": 102, "size": 18, "travel": 92 },
+        { "param": "runStep1", "type": "lamp", "sprite": "lamp_small", "x": 34,  "y": 34, "size": 8, "states": [0, 1] },
+        { "param": "runStep2", "type": "lamp", "sprite": "lamp_small", "x": 60,  "y": 34, "size": 8, "states": [0, 1] },
+        { "param": "runStep3", "type": "lamp", "sprite": "lamp_small", "x": 86,  "y": 34, "size": 8, "states": [0, 1] },
+        { "param": "runStep4", "type": "lamp", "sprite": "lamp_small", "x": 112, "y": 34, "size": 8, "states": [0, 1] },
+        { "param": "runStep5", "type": "lamp", "sprite": "lamp_small", "x": 138, "y": 34, "size": 8, "states": [0, 1] },
+        { "param": "runStep6", "type": "lamp", "sprite": "lamp_small", "x": 164, "y": 34, "size": 8, "states": [0, 1] },
+        { "param": "runStep7", "type": "lamp", "sprite": "lamp_small", "x": 190, "y": 34, "size": 8, "states": [0, 1] },
+        { "param": "runStep8", "type": "lamp", "sprite": "lamp_small", "x": 216, "y": 34, "size": 8, "states": [0, 1] },
+        { "param": "interval", "type": "toggle3", "sprite": "bat", "x": 46, "y": 244, "size": 30, "states": [0, 1, 2], "marks": ["1/4", "1/8", "1/16"] },
+        { "param": "on", "type": "lamp", "sprite": "lamp", "x": 125, "y": 210, "size": 15, "states": [0, 1] },
+        { "param": "on", "type": "foot", "sprite": "foot", "x": 125, "y": 251, "size": 42, "states": [0, 1] }
+      ]
+    },
+    "octaver": {
+      "status": "done", "title": "Octaver", "kind": "pedal", "enamel": "#563A5A", "ink": "#F1EADB", "motif": "octaves",
+      "size": [164, 304], "margin": [40, 32, 56, 64],
+      "image": "img/octaver.webp", "shadow": "img/octaver_shadow.webp",
+      "name": { "x": 82, "y": 185, "size": 18 },
+      "controls": [
+        { "param": "dry",     "type": "knob", "sprite": "knob_pedal", "x": 82,  "y": 50,  "size": 46, "label": "Dry Level" },
+        { "param": "octave1", "type": "knob", "sprite": "knob_pedal", "x": 46,  "y": 124, "size": 46, "label": "Octave 1" },
+        { "param": "octave2", "type": "knob", "sprite": "knob_pedal", "x": 118, "y": 124, "size": 46, "label": "Octave 2" },
+        { "param": "on",      "type": "lamp", "sprite": "lamp",       "x": 82,  "y": 210, "size": 15, "states": [0, 1] },
+        { "param": "on",      "type": "foot", "sprite": "foot",       "x": 82,  "y": 251, "size": 42, "states": [0, 1] }
+      ]
+    },
+    "overdrive": {
+      "status": "done", "title": "Overdrive", "kind": "pedal", "enamel": "#C9831F", "ink": "#1D1710", "motif": "hills",
+      "size": [164, 304], "margin": [40, 32, 56, 64],
+      "image": "img/overdrive.webp", "shadow": "img/overdrive_shadow.webp",
+      "name": { "x": 82, "y": 185, "size": 16.5 },
+      "controls": [
+        { "param": "drive", "type": "knob", "sprite": "knob_pedal", "x": 82,  "y": 53,  "size": 46, "label": "Drive" },
+        { "param": "tone",  "type": "knob", "sprite": "knob_pedal", "x": 46,  "y": 122, "size": 46, "label": "Tone" },
+        { "param": "level", "type": "knob", "sprite": "knob_pedal", "x": 118, "y": 122, "size": 46, "label": "Level" },
+        { "param": "on",    "type": "lamp", "sprite": "lamp",       "x": 82,  "y": 210, "size": 15, "states": [0, 1] },
+        { "param": "on",    "type": "foot", "sprite": "foot",       "x": 82,  "y": 251, "size": 42, "states": [0, 1] }
+      ]
+    },
+    "fuzz": {
+      "status": "done", "title": "Fuzz", "kind": "pedal", "enamel": "#9B3B22", "ink": "#F1EADB", "motif": "torn",
+      "size": [164, 304], "margin": [40, 32, 56, 64],
+      "image": "img/fuzz.webp", "shadow": "img/fuzz_shadow.webp",
+      "name": { "x": 82, "y": 185, "size": 21 },
+      "controls": [
+        { "param": "gain",  "type": "knob", "sprite": "knob_pedal", "x": 46,  "y": 50,  "size": 46, "label": "Gain" },
+        { "param": "level", "type": "knob", "sprite": "knob_pedal", "x": 118, "y": 50,  "size": 46, "label": "Level" },
+        { "param": "tone",  "type": "knob", "sprite": "knob_pedal", "x": 46,  "y": 124, "size": 46, "label": "Tone" },
+        { "param": "mix",   "type": "knob", "sprite": "knob_pedal", "x": 118, "y": 124, "size": 46, "label": "Mix" },
+        { "param": "on",    "type": "lamp", "sprite": "lamp",       "x": 82,  "y": 210, "size": 15, "states": [0, 1] },
+        { "param": "on",    "type": "foot", "sprite": "foot",       "x": 82,  "y": 251, "size": 42, "states": [0, 1] }
+      ]
+    },
+    "chorus": {
+      "status": "done", "title": "Chorus", "kind": "pedal", "enamel": "#86AFC0", "ink": "#16201F", "motif": "drift",
+      "size": [200, 370], "margin": [40, 32, 56, 64],
+      "image": "img/chorus.webp", "shadow": "img/chorus_shadow.webp",
+      "name": { "x": 100, "y": 236, "size": 21 },
+      "controls": [
+        { "param": "rate",   "type": "knob", "sprite": "knob_pedal_l", "x": 56,  "y": 68,  "size": 56, "label": "Rate" },
+        { "param": "depth",  "type": "knob", "sprite": "knob_pedal_l", "x": 144, "y": 68,  "size": 56, "label": "Depth" },
+        { "param": "mix",    "type": "knob", "sprite": "knob_pedal_l", "x": 56,  "y": 156, "size": 56, "label": "Mix" },
+        { "param": "stereo", "type": "toggle2", "sprite": "bat",       "x": 144, "y": 156, "size": 30, "states": [0, 2], "label": "Stereo", "labelDy": 40.7 },
+        { "param": "on",     "type": "lamp", "sprite": "lamp",         "x": 100, "y": 266, "size": 15, "states": [0, 1] },
+        { "param": "on",     "type": "foot", "sprite": "foot",         "x": 100, "y": 312, "size": 42, "states": [0, 1] }
+      ]
+    },
+    "delay": {
+      "status": "done", "title": "Delay", "kind": "pedal", "enamel": "#22405E", "ink": "#F1EADB", "motif": "echoes",
+      "size": [440, 370], "margin": [40, 32, 56, 64],
+      "image": "img/delay.webp", "shadow": "img/delay_shadow.webp",
+      "name": { "x": 220, "y": 298, "size": 28 },
+      "controls": [
+        { "param": "mix",      "type": "knob", "sprite": "knob_pedal_l", "x": 68,  "y": 68,  "size": 56, "label": "Mix" },
+        { "param": "time",     "type": "knob", "sprite": "knob_pedal_l", "x": 164, "y": 68,  "size": 56, "label": "Time" },
+        { "param": "feedback", "type": "knob", "sprite": "knob_pedal_l", "x": 260, "y": 68,  "size": 56, "label": "Feedback" },
+        { "param": "tone",     "type": "knob", "sprite": "knob_pedal_l", "x": 68,  "y": 164, "size": 56, "label": "Tone" },
+        { "param": "tapeSat",  "type": "knob", "sprite": "knob_pedal_l", "x": 164, "y": 164, "size": 56, "label": "Tape Sat" },
+        { "param": "tapeMod",  "type": "knob", "sprite": "knob_pedal_l", "x": 260, "y": 164, "size": 56, "label": "Tape Mod" },
+        { "param": "sync",     "type": "toggle2", "sprite": "bat", "x": 364, "y": 68,  "size": 30, "states": [0, 2], "label": "Sync", "labelDy": 40.7 },
+        { "param": "pingPong", "type": "toggle2", "sprite": "bat", "x": 364, "y": 164, "size": 30, "states": [0, 2], "label": "Ping Pong", "labelDy": 40.7 },
+        { "param": "tap",      "type": "lamp", "sprite": "lamp", "x": 72,  "y": 252, "size": 15, "states": [0, 1] },
+        { "param": "tap",      "type": "foot", "sprite": "foot", "x": 72,  "y": 298, "size": 42, "states": [0, 1], "label": "Tap Tempo" },
+        { "param": "on",       "type": "lamp", "sprite": "lamp", "x": 368, "y": 252, "size": 15, "states": [0, 1] },
+        { "param": "on",       "type": "foot", "sprite": "foot", "x": 368, "y": 298, "size": 42, "states": [0, 1] }
+      ]
+    },
+    "reverb": {
+      "status": "done", "title": "Reverb", "kind": "pedal", "enamel": "#CFCABA", "ink": "#1D1C18", "motif": "halls",
+      "size": [200, 370], "margin": [40, 32, 56, 64],
+      "image": "img/reverb.webp", "shadow": "img/reverb_shadow.webp",
+      "name": { "x": 100, "y": 236, "size": 21 },
+      "controls": [
+        { "param": "size", "type": "knob", "sprite": "knob_pedal_l", "x": 100, "y": 68,  "size": 56, "label": "Size" },
+        { "param": "tone", "type": "knob", "sprite": "knob_pedal_l", "x": 56,  "y": 152, "size": 56, "label": "Tone" },
+        { "param": "mix",  "type": "knob", "sprite": "knob_pedal_l", "x": 144, "y": 152, "size": 56, "label": "Mix" },
+        { "param": "on",   "type": "lamp", "sprite": "lamp",         "x": 100, "y": 266, "size": 15, "states": [0, 1] },
+        { "param": "on",   "type": "foot", "sprite": "foot",         "x": 100, "y": 312, "size": 42, "states": [0, 1] }
+      ]
+    },
+    "amp300": {
+      "status": "done", "title": "Nyzyna 300", "kind": "amp300", "view": "standing",
+      "size": [1040, 420], "margin": [60, 36, 80, 76],
+      "image": "img/amp300.webp", "shadow": "img/amp300_shadow.webp", "tubeGlow": "img/amp300_glow.webp",
+      "name": { "x": 164, "y": 325, "size": 25 },
+      "grille": { "x": 40, "y": 32, "w": 960, "h": 232 },
+      "panel":  { "x": 40, "y": 276, "w": 960, "h": 100 },
+      "tubes": [120, 280, 440, 600, 760, 920],
+      "controls": [
+        { "param": "gain",   "type": "knob", "sprite": "knob_300", "x": 350, "y": 320, "size": 64, "label": "Gain" },
+        { "param": "bass",   "type": "knob", "sprite": "knob_300", "x": 458, "y": 320, "size": 64, "label": "Bass" },
+        { "param": "mid",    "type": "knob", "sprite": "knob_300", "x": 566, "y": 320, "size": 64, "label": "Mid" },
+        { "param": "treble", "type": "knob", "sprite": "knob_300", "x": 674, "y": 320, "size": 64, "label": "Treble" },
+        { "param": "master", "type": "knob", "sprite": "knob_300", "x": 782, "y": 320, "size": 64, "label": "Master" },
+        { "param": "power",  "type": "lamp", "sprite": "jewel", "x": 872, "y": 320, "size": 32, "states": [0, 1] },
+        { "param": "power",  "type": "toggle2", "sprite": "bat_s", "x": 944, "y": 320, "size": 30, "states": [0, 2], "label": "Power" }
+      ]
+    },
+    "drive": {
+      "status": "done", "title": "Nyzyna Drive", "kind": "drive",
+      "size": [760, 440], "margin": [60, 36, 80, 76],
+      "image": "img/drive.webp", "shadow": "img/drive_shadow.webp", "lineGlow": "img/drive_glow.webp",
+      "name": { "x": 312, "y": 362, "size": 25 },
+      "controls": [
+        { "param": "master",    "type": "knob", "sprite": "knob_drive", "x": 92,  "y": 84,  "size": 64, "label": "Master" },
+        { "param": "blend",     "type": "knob", "sprite": "knob_drive", "x": 212, "y": 84,  "size": 64, "label": "Blend" },
+        { "param": "level",     "type": "knob", "sprite": "knob_drive", "x": 332, "y": 84,  "size": 64, "label": "Level" },
+        { "param": "drive",     "type": "knob", "sprite": "knob_drive", "x": 452, "y": 84,  "size": 64, "label": "Drive" },
+        { "param": "bass",      "type": "knob", "sprite": "knob_drive", "x": 92,  "y": 242, "size": 64, "label": "Bass" },
+        { "param": "loMids",    "type": "knob", "sprite": "knob_drive", "x": 212, "y": 242, "size": 64, "label": "Lo Mids" },
+        { "param": "hiMids",    "type": "knob", "sprite": "knob_drive", "x": 332, "y": 242, "size": 64, "label": "Hi Mids" },
+        { "param": "treble",    "type": "knob", "sprite": "knob_drive", "x": 452, "y": 242, "size": 64, "label": "Treble" },
+        { "param": "attack",    "type": "toggle3", "sprite": "bat", "x": 566, "y": 84,  "size": 30, "states": [0, 1, 2], "label": "Attack", "marks": ["Cut", "Flat", "Boost"] },
+        { "param": "grunt",     "type": "toggle3", "sprite": "bat", "x": 668, "y": 84,  "size": 30, "states": [0, 1, 2], "label": "Grunt",  "marks": ["Cut", "Flat", "Boost"] },
+        { "param": "loMidsFreq", "type": "toggle3", "sprite": "bat", "x": 566, "y": 242, "size": 30, "states": [0, 1, 2], "label": "Lo Mids", "marks": ["200", "400", "800"] },
+        { "param": "hiMidsFreq", "type": "toggle3", "sprite": "bat", "x": 668, "y": 242, "size": 30, "states": [0, 1, 2], "label": "Hi Mids", "marks": ["1k", "2k", "4k"] },
+        { "param": "character", "type": "toggle2", "sprite": "bat", "x": 520, "y": 362, "size": 30, "states": [0, 2], "label": "Character", "labelDy": 38, "marks": ["Vintage", "Modern"] },
+        { "param": "distortion", "type": "lamp", "sprite": "lamp", "x": 142, "y": 362, "size": 15, "states": [0, 1] },
+        { "param": "distortion", "type": "foot", "sprite": "foot", "x": 92,  "y": 362, "size": 42, "states": [0, 1], "label": "Distortion", "labelDy": 38 },
+        { "param": "power",      "type": "lamp", "sprite": "lamp", "x": 618, "y": 362, "size": 15, "states": [0, 1] },
+        { "param": "power",      "type": "foot", "sprite": "foot", "x": 668, "y": 362, "size": 42, "states": [0, 1], "label": "Power", "labelDy": 38 }
+      ]
+    },
+    "split": {
+      "status": "done", "title": "Nyzyna Split", "kind": "rack", "view": "standing",
+      "size": [1152, 176], "margin": [20, 12, 20, 48],
+      "image": "img/split.webp", "shadow": "img/split_shadow.webp",
+      "groups": [
+        { "title": "Low compression", "x": 60,  "w": 364 },
+        { "title": "Mid drive",       "x": 440, "w": 276 },
+        { "title": "High drive",      "x": 732, "w": 364 }
+      ],
+      "controls": [
+        { "param": "lowOn",       "type": "toggle2", "sprite": "bat_s",      "x": 88,   "y": 84, "size": 30, "states": [0, 2], "label": "On" },
+        { "param": "compression", "type": "knob",    "sprite": "knob_split", "x": 170,  "y": 84, "size": 64, "label": "Compression" },
+        { "param": "lowPass",     "type": "knob",    "sprite": "knob_split", "x": 274,  "y": 84, "size": 64, "label": "Low Pass" },
+        { "param": "lowLevel",    "type": "knob",    "sprite": "knob_split", "x": 378,  "y": 84, "size": 64, "label": "Low Level" },
+        { "param": "midOn",       "type": "toggle2", "sprite": "bat_s",      "x": 474,  "y": 84, "size": 30, "states": [0, 2], "label": "On" },
+        { "param": "midDrive",    "type": "knob",    "sprite": "knob_split", "x": 556,  "y": 84, "size": 64, "label": "Mid Drive" },
+        { "param": "midLevel",    "type": "knob",    "sprite": "knob_split", "x": 660,  "y": 84, "size": 64, "label": "Mid Level" },
+        { "param": "highOn",      "type": "toggle2", "sprite": "bat_s",      "x": 766,  "y": 84, "size": 30, "states": [0, 2], "label": "On" },
+        { "param": "highDrive",   "type": "knob",    "sprite": "knob_split", "x": 848,  "y": 84, "size": 64, "label": "High Drive" },
+        { "param": "highPass",    "type": "knob",    "sprite": "knob_split", "x": 952,  "y": 84, "size": 64, "label": "High Pass" },
+        { "param": "highLevel",   "type": "knob",    "sprite": "knob_split", "x": 1056, "y": 84, "size": 64, "label": "High Level" }
+      ]
+    },
+    "cab210": {
+      "status": "done", "title": "2x10", "kind": "cab", "view": "standing", "handle": true, "cone": "paper", "depth": 60, "recess": [22, 22, 398, 375],
+      "size": [420, 420], "margin": [60, 36, 80, 76], "micScale": 1.0,
+      "image": "img/cab210.webp", "shadow": "img/cab210_shadow.webp",
+      "speakers": [ { "x": 121, "y": 120, "r": 92, "coneRadius": 68 }, { "x": 299, "y": 277, "r": 92, "coneRadius": 68 } ],
+      "tweeter": { "x": 322, "y": 98, "w": 118, "h": 92 },
+      "ports": [ { "x": 92, "y": 302, "r": 42 } ],
+      "controls": []
+    },
+    "cab810": {
+      "status": "done", "title": "8x10", "kind": "cab", "view": "standing", "cone": "steel", "depth": 46, "recess": [15, 15, 229, 382], "cornerScale": 0.62,
+      "size": [244, 420], "margin": [60, 36, 80, 76], "micScale": 0.6,
+      "image": "img/cab810.webp", "shadow": "img/cab810_shadow.webp",
+      "speakers": [
+        { "x": 69, "y": 62,  "r": 44, "coneRadius": 32 }, { "x": 175, "y": 62,  "r": 44, "coneRadius": 32 },
+        { "x": 69, "y": 153, "r": 44, "coneRadius": 32 }, { "x": 175, "y": 153, "r": 44, "coneRadius": 32 },
+        { "x": 69, "y": 244, "r": 44, "coneRadius": 32 }, { "x": 175, "y": 244, "r": 44, "coneRadius": 32 },
+        { "x": 69, "y": 335, "r": 44, "coneRadius": 32 }, { "x": 175, "y": 335, "r": 44, "coneRadius": 32 }
+      ],
+      "tweeter": { "x": 122, "y": 107.5, "r": 21 },
+      "ports": [ { "x": 122, "y": 198.5, "r": 19 }, { "x": 122, "y": 289.5, "r": 19 } ],
+      "controls": []
+    },
+    "cabsplit": {
+      "status": "done", "title": "4x10", "kind": "cab", "view": "standing", "cone": "weave", "depth": 56, "recess": [20, 20, 400, 377],
+      "size": [420, 420], "margin": [60, 36, 80, 76], "micScale": 0.95,
+      "image": "img/cabsplit.webp", "shadow": "img/cabsplit_shadow.webp",
+      "speakers": [
+        { "x": 115, "y": 111, "r": 86, "coneRadius": 63 }, { "x": 305, "y": 111, "r": 86, "coneRadius": 63 },
+        { "x": 115, "y": 286, "r": 86, "coneRadius": 63 }, { "x": 305, "y": 286, "r": 86, "coneRadius": 63 }
+      ],
+      "controls": []
+    }
+  },
+  "screens": {
+    "unit": "window units, origin = top left of the 1200 x 800 window",
+    "pre": [
+      { "device": "compressor", "x": 18,   "y": 296 },
+      { "device": "autowah",    "x": 200,  "y": 296 },
+      { "device": "digitalwah", "x": 382,  "y": 296 },
+      { "device": "octaver",    "x": 650,  "y": 296 },
+      { "device": "overdrive",  "x": 832,  "y": 296 },
+      { "device": "fuzz",       "x": 1014, "y": 296 }
+    ],
+    "amp300": [ { "device": "amp300", "x": 80,  "y": 220 } ],
+    "drive":  [ { "device": "drive",  "x": 220, "y": 212 } ],
+    "split":  [ { "device": "split",  "x": 24,  "y": 516 } ],
+    "cab210":   [ { "device": "cab210",   "x": 390, "y": 212 } ],
+    "cab810":   [ { "device": "cab810",   "x": 478, "y": 212 } ],
+    "cabsplit": [ { "device": "cabsplit", "x": 390, "y": 212 } ],
+    "post": [
+      { "device": "chorus", "x": 156, "y": 268 },
+      { "device": "delay",  "x": 380, "y": 268 },
+      { "device": "reverb", "x": 844, "y": 268 }
+    ]
+  },
+  "sprites": {
+    "knob_pedal":   { "status": "done",    "file": "img/knob_pedal.webp",   "frame": [162, 186], "frames": 101, "cols": 11, "anchor": [81, 106], "size": 46 },
+    "knob_300":     { "status": "done",    "file": "img/knob_300.webp",     "frame": [216, 234], "frames": 101, "cols": 11, "anchor": [108, 114], "size": 64, "view": "standing" },
+    "knob_drive":   { "status": "done",    "file": "img/knob_drive.webp",   "frame": [216, 240], "frames": 101, "cols": 11, "anchor": [108, 134], "size": 64 },
+    "knob_split":   { "status": "done",    "file": "img/knob_split.webp",   "frame": [216, 240], "frames": 101, "cols": 11, "anchor": [108, 116], "size": 64, "view": "standing" },
+    "knob_pedal_l": { "status": "done", "file": "img/knob_pedal_l.webp", "frame": [192, 222], "frames": 101, "cols": 11, "anchor": [96, 126], "size": 56 },
+    "foot":         { "status": "done",    "file": "img/foot.webp",         "frame": [162, 180], "frames": 2, "cols": 2, "anchor": [81, 96], "size": 42 },
+    "bat":          { "status": "done",    "file": "img/bat.webp",          "frame": [126, 201], "frames": 3, "cols": 3, "anchor": [63, 117], "size": 30 },
+    "bat_s":        { "status": "done",    "file": "img/bat_s.webp",        "frame": [126, 201], "frames": 3, "cols": 3, "anchor": [63, 96], "size": 30, "view": "standing" },
+    "lamp":         { "status": "done",    "file": "img/lamp.webp",         "frame": [66, 72],   "frames": 2, "cols": 2, "anchor": [33, 39], "size": 15, "glow": "lamp_glow" },
+    "lamp_glow":    { "status": "done",    "file": "img/lamp_glow.webp",    "frame": [360, 360], "frames": 1, "cols": 1, "anchor": [180, 180] },
+    "jewel":        { "status": "done",    "file": "img/jewel.webp",        "frame": [126, 132], "frames": 2, "cols": 2, "anchor": [63, 64], "size": 32, "view": "standing", "glow": "jewel_glow" },
+    "jewel_glow":   { "status": "done",    "file": "img/jewel_glow.webp",   "frame": [540, 540], "frames": 1, "cols": 1, "anchor": [270, 270], "view": "standing" },
+    "lamp_small":   { "status": "done", "file": "img/lamp_small.webp",   "frame": [42, 48],   "frames": 2, "cols": 2, "anchor": [21, 26], "size": 8, "glow": "lamp_small_glow" },
+    "lamp_small_glow": { "status": "done", "file": "img/lamp_small_glow.webp", "frame": [180, 180], "frames": 1, "cols": 1, "anchor": [90, 90] },
+    "fader_cap":    { "status": "done", "file": "img/fader_cap.webp",    "frame": [132, 132], "frames": 1, "cols": 1, "anchor": [60, 63], "size": 18 },
+    "fader_cap_l":  { "status": "done",    "file": "img/fader_cap_l.webp",  "frame": [186, 156], "frames": 1, "cols": 1, "anchor": [84, 66], "size": 34, "view": "front" },
+    "mic_stage_dyn": { "status": "done", "file": "img/mic_stage_dyn.webp", "frame": [300, 546], "frames": 1, "cols": 1, "anchor": [132, 114], "view": "standing", "title": "Stage dynamic" },
+    "mic_kick_round": { "status": "done", "file": "img/mic_kick_round.webp", "frame": [300, 546], "frames": 1, "cols": 1, "anchor": [132, 114], "view": "standing", "title": "Round kick" },
+    "mic_kick_scoop": { "status": "done", "file": "img/mic_kick_scoop.webp", "frame": [300, 546], "frames": 1, "cols": 1, "anchor": [132, 114], "view": "standing", "title": "Scooped kick" },
+    "mic_broadcast_dyn": { "status": "done", "file": "img/mic_broadcast_dyn.webp", "frame": [300, 546], "frames": 1, "cols": 1, "anchor": [132, 114], "view": "standing", "title": "Broadcast dynamic" },
+    "mic_studio_dyn": { "status": "done", "file": "img/mic_studio_dyn.webp", "frame": [300, 546], "frames": 1, "cols": 1, "anchor": [132, 114], "view": "standing", "title": "Studio dynamic" },
+    "mic_ribbon_8": { "status": "done", "file": "img/mic_ribbon_8.webp", "frame": [300, 546], "frames": 1, "cols": 1, "anchor": [132, 114], "view": "standing", "title": "Ribbon figure-8" },
+    "mic_fet_large": { "status": "done", "file": "img/mic_fet_large.webp", "frame": [300, 546], "frames": 1, "cols": 1, "anchor": [132, 114], "view": "standing", "title": "Large FET condenser" },
+    "mic_hyper_dyn": { "status": "done", "file": "img/mic_hyper_dyn.webp", "frame": [300, 546], "frames": 1, "cols": 1, "anchor": [132, 114], "view": "standing", "title": "Hyper dynamic" },
+    "mic_small_cond": { "status": "done", "file": "img/mic_small_cond.webp", "frame": [300, 546], "frames": 1, "cols": 1, "anchor": [132, 114], "view": "standing", "title": "Small condenser" },
+    "mic_ribbon_hyper": { "status": "done", "file": "img/mic_ribbon_hyper.webp", "frame": [300, 546], "frames": 1, "cols": 1, "anchor": [132, 114], "view": "standing", "title": "Hyper ribbon" }
+  }
+}

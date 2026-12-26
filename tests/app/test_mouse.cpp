@@ -1,0 +1,278 @@
+// Mouse and keyboard as Windows delivers them, on a window outside the visible screen.
+#include "App.h"
+#include <set>
+
+using namespace nyz;
+
+namespace
+{
+    struct Hand
+    {
+        /** Windows gives a click to the topmost window, so every test that may run at the same time has a place of its own. */
+        Hand (App& a, int place) : editor (static_cast<ui::Editor*> (a.processor.createEditorAndMakeActive()))
+        {
+            editor->setWindowSize (2);
+            editor->setTopLeftPosition (-6000, -1500 - 1500 * place);
+            editor->addToDesktop (juce::ComponentPeer::windowIsTemporary);
+            editor->setVisible (true);
+            frames (*editor, 5);
+        }
+        ~Hand() { App::pump (30); editor = nullptr; App::pump (30); }
+
+        /** Position in design units of the 1200 x 800 window. */
+        void send (float x, float y, juce::ModifierKeys mods)
+        {
+            const juce::Point<float> p { x * (float) editor->getWidth() / 1200.0f, y * (float) editor->getHeight() / 800.0f };
+            editor->getPeer()->handleMouseEvent (juce::MouseInputSource::mouse, p, mods, 0.5f, 0.0f, time += 20);
+            App::pump (4);
+        }
+        void click (float x, float y)
+        {
+            time += 1000; // never a double click by accident
+            send (x, y, {});
+            send (x, y, juce::ModifierKeys::leftButtonModifier);
+            send (x, y, {});
+            frames (*editor, 3);
+        }
+        void drag (float x, float y, float dy, int extra = 0)
+        {
+            time += 1000;
+            send (x, y, extra);
+            for (int i = 0; i <= 10; ++i)
+                send (x, y + dy * (float) i / 10.0f, juce::ModifierKeys::leftButtonModifier | extra);
+            send (x, y + dy, extra);
+            frames (*editor, 3);
+        }
+        void wheel (float x, float y, float delta)
+        {
+            juce::MouseWheelDetails w;
+            w.deltaX = 0.0f; w.deltaY = delta; w.isReversed = false; w.isSmooth = false; w.isInertial = false;
+            const juce::Point<float> p { x * (float) editor->getWidth() / 1200.0f, y * (float) editor->getHeight() / 800.0f };
+            time += 1000;
+            send (x, y, {});
+            editor->getPeer()->handleMouseWheel (juce::MouseInputSource::mouse, p, time += 20, w);
+            frames (*editor, 3);
+        }
+
+        std::unique_ptr<ui::Editor> editor;
+        juce::int64 time = juce::Time::currentTimeMillis();
+    };
+}
+
+TEST (mouse_on_the_amp)
+{
+    App app;
+    Hand hand (app, 0);
+    auto& s = app.session;
+    for (const int size : { 2, 0, 4 }) // positions must fit in every window size
+    {
+        hand.editor->setWindowSize (size);
+        hand.editor->showSection (1);
+        frames (*hand.editor, 3);
+        s.set (Pid::a300Gain, 4.0f);
+        const auto steps = s.history().size();
+        hand.drag (430.0f, 540.0f, -40.0f); // Gain, upwards
+        CHECK_MSG (s.get (Pid::a300Gain) > 4.5f, size << ": " << s.get (Pid::a300Gain));
+        CHECK (s.history().size() == steps + 1);
+        const float after = s.get (Pid::a300Gain);
+        hand.wheel (430.0f, 540.0f, -0.3f);
+        CHECK_MSG (s.get (Pid::a300Gain) < after, size);
+        hand.click (1024.0f, 540.0f); // Power
+        CHECK_MSG (! s.on (Pid::a300Power), size);
+        hand.click (1024.0f, 540.0f);
+        CHECK_MSG (s.on (Pid::a300Power), size);
+        hand.click (600.0f, 712.0f);
+        CHECK_MSG (s.index (Pid::ampSelect) == 1, size);
+        hand.click (500.0f, 712.0f);
+        CHECK_MSG (s.index (Pid::ampSelect) == 0, size);
+    }
+}
+
+TEST (mouse_on_the_pedals)
+{
+    App app;
+    Hand hand (app, 1);
+    auto& s = app.session;
+    hand.click (472.0f, 26.0f); // first section
+    hand.click (100.0f, 546.0f); // foot switch of the Compressor
+    CHECK (s.on (Pid::compOn));
+    hand.drag (64.0f, 346.0f, -30.0f);
+    CHECK_MSG (s.get (Pid::compComp) > 45.0f, s.get (Pid::compComp));
+    const float step1 = s.get (Pid::dwahStep1);
+    hand.drag (416.0f, 402.0f, -20.0f); // first fader of the Digital Wah
+    CHECK_MSG (s.get (Pid::dwahStep1) > step1 + 10.0f, s.get (Pid::dwahStep1));
+    hand.click (164.0f, 314.0f); // where a pedal of version 1.1.0 had its minus
+    frames (*hand.editor, 3);
+    for (const char* pedal : { "Compressor", "Auto Wah", "Digital Wah", "Octaver", "Overdrive", "Fuzz" })
+        CHECK_MSG (find (*hand.editor, (juce::String ("Remove ") + pedal).toRawUTF8()) == nullptr, pedal);
+    CHECK (s.on (Pid::compOn));
+}
+
+TEST (mouse_on_the_header_and_panels)
+{
+    App app;
+    Hand hand (app, 2);
+    auto& s = app.session;
+    hand.drag (84.0f, 117.0f, -40.0f); // Input
+    CHECK_MSG (s.get (Pid::inGain) > 1.0f, s.get (Pid::inGain));
+    hand.click (36.0f, 28.0f); // undo
+    CHECK_NEAR (s.get (Pid::inGain), 0.0, 1e-4);
+    hand.click (240.0f, 76.0f);
+    CHECK (s.on (Pid::gateOn));
+    hand.click (455.0f, 104.0f); // the text "Stereo"
+    CHECK (s.on (Pid::inputStereo));
+    hand.click (455.0f, 104.0f);
+    CHECK (s.on (Pid::inputStereo));
+    hand.click (417.0f, 104.0f); // the switch itself
+    CHECK (! s.on (Pid::inputStereo));
+    hand.click (578.0f, 76.0f); // next preset
+    CHECK (s.currentPreset() != nullptr);
+    hand.click (375.0f, 780.0f);
+    CHECK (s.testBass);
+    hand.click (50.0f, 780.0f);
+    CHECK (find (*hand.editor, "Close") != nullptr);
+    hand.editor->keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
+    frames (*hand.editor, 3);
+    CHECK (find (*hand.editor, "Close") == nullptr);
+}
+
+namespace
+{
+    /** Gestures as the host sees them. */
+    struct Gestures final : public juce::AudioProcessorListener
+    {
+        explicit Gestures (App& a) : app (a) { app.processor.juce::AudioProcessor::addListener (this); }
+        ~Gestures() override { app.processor.juce::AudioProcessor::removeListener (this); }
+        void audioProcessorParameterChanged (juce::AudioProcessor*, int pid, float) override { outside += open.count (pid) == 0 ? 1 : 0; }
+        void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails&) override {}
+        void audioProcessorParameterChangeGestureBegin (juce::AudioProcessor*, int pid) override { ++begun; open.insert (pid); }
+        void audioProcessorParameterChangeGestureEnd (juce::AudioProcessor*, int pid) override { open.erase (pid); }
+        App& app;
+        std::set<int> open;
+        int begun = 0, outside = 0;
+    };
+}
+
+TEST (mouse_on_the_split_handles)
+{
+    App app;
+    auto& s = app.session;
+    s.set (Pid::ampSelect, 2.0f);
+    Hand hand (app, 3);
+    hand.editor->showSection (1);
+    frames (*hand.editor, 3);
+    const auto* graph = find (*hand.editor, "Spectrum analyzer");
+    CHECK (graph != nullptr);
+    if (graph == nullptr)
+        return;
+    const auto plot = hand.editor->getLocalArea (graph, graph->getLocalBounds()).toFloat().withTrimmedLeft (46.0f).withTrimmedRight (18.0f).withTrimmedTop (16.0f).withTrimmedBottom (28.0f);
+    const float x = plot.getX() + plot.getWidth() * (float) (std::log (s.get (Pid::splLowPass) / 20.0) / std::log (1000.0));
+    const float y = juce::jmap (s.get (Pid::splLowLevel), 18.0f, -42.0f, plot.getY(), plot.getBottom());
+    const auto before = s.values();
+    const auto steps = s.history().size();
+
+    Gestures host (app);
+    hand.send (x, y, {});
+    for (int i = 0; i <= 20; ++i) // to the left and down
+        hand.send (x - 2.0f * (float) i, y + 2.0f * (float) i, juce::ModifierKeys::leftButtonModifier);
+    hand.send (x - 40.0f, y + 40.0f, {});
+    CHECK (s.get (Pid::splLowPass) < before[Pid::splLowPass] - 10.0f && s.get (Pid::splLowLevel) < before[Pid::splLowLevel] - 3.0f);
+    CHECK_MSG (s.history().size() == steps + 1, s.history().size() - steps << " steps for one drag");
+    CHECK_MSG (host.begun == 2 && host.open.empty() && host.outside == 0, host.begun << " gestures, " << host.outside << " changes outside of one");
+    INFO (s.history().back().text);
+    s.undo();
+    CHECK (s.values() == before);
+}
+
+TEST (microphones_move_both_ways_at_once)
+{
+    App app;
+    auto& s = app.session;
+    Hand hand (app, 6);
+    hand.editor->showSection (2);
+    frames (*hand.editor, 3);
+    auto* mic = find (*hand.editor, "Microphone A");
+    CHECK (mic != nullptr);
+    if (mic == nullptr)
+        return;
+    s.set (Pid::micAPosition, 20.0f);
+    s.set (Pid::micADistance, 20.0f);
+    frames (*hand.editor, 3);
+    const auto place = [&] { return hand.editor->getLocalArea (mic, mic->getLocalBounds()).toFloat().getCentre() * (1200.0f / (float) hand.editor->getWidth()); };
+    const auto at = place();
+    const auto before = s.values();
+    const auto steps = s.history().size();
+
+    Gestures host (app);
+    hand.send (at.x, at.y, {});
+    for (int i = 0; i <= 15; ++i)
+        hand.send (at.x + 2.0f * (float) i, at.y + 1.0f * (float) i, juce::ModifierKeys::leftButtonModifier);
+    frames (*hand.editor, 3);
+    const auto moved = place() - at;
+    hand.send (at.x + 30.0f, at.y + 15.0f, {});
+    INFO (s.history().back().text << ", moved by " << moved.toString());
+    CHECK (s.get (Pid::micAPosition) > 25.0f && s.get (Pid::micADistance) > 25.0f);
+    CHECK_MSG (std::abs (moved.x - 30.0f) < 2.5f && std::abs (moved.y - 15.0f) < 2.5f, "the microphone stays under the pointer: " << moved.toString());
+    CHECK_MSG (s.history().size() == steps + 1, s.history().size() - steps << " steps for one drag");
+    CHECK_MSG (host.begun == 2 && host.open.empty() && host.outside == 0, host.begun << " gestures, " << host.outside << " changes outside of one");
+    s.undo();
+    CHECK (s.values() == before);
+}
+
+TEST (one_click_is_one_step)
+{
+    App app;
+    auto& s = app.session;
+    for (int i = 0; i < 9; ++i)
+        s.set (Pid::eq9b1 + i, 5.0f);
+    s.set (Pid::eqHpf, 60.0f);
+    Hand hand (app, 4);
+    hand.editor->showSection (3);
+    frames (*hand.editor, 3);
+    auto before = s.values();
+    auto steps = s.history().size();
+    CHECK (press (*hand.editor, "Reset"));
+    CHECK (s.get (Pid::eq9b1) == 0.0f && s.get (Pid::eq9b9) == 0.0f && s.get (Pid::eqHpf) == kParams[Pid::eqHpf].def);
+    CHECK_MSG (s.history().size() == steps + 1, s.history().size() - steps);
+    s.undo();
+    CHECK (s.values() == before);
+
+    hand.editor->showSection (0);
+    frames (*hand.editor, 3);
+    before = s.values();
+    hand.click (100.0f, 546.0f); // foot switch of the Compressor
+    CHECK (s.on (Pid::compOn));
+    s.undo();
+    CHECK (s.values() == before);
+}
+
+TEST (typed_value_and_a_click_elsewhere)
+{
+    App app;
+    auto& s = app.session;
+    Hand hand (app, 5);
+    const std::function<juce::TextEditor* (juce::Component&)> box = [&] (juce::Component& c) -> juce::TextEditor*
+    {
+        for (auto* k : c.getChildren())
+            if (auto* found = dynamic_cast<juce::TextEditor*> (k) != nullptr ? dynamic_cast<juce::TextEditor*> (k) : box (*k))
+                return found;
+        return nullptr;
+    };
+    hand.click (76.0f, 158.0f); // twice on the value below Input
+    hand.time -= 900;
+    hand.send (76.0f, 158.0f, juce::ModifierKeys::leftButtonModifier);
+    hand.send (76.0f, 158.0f, {});
+    CHECK (box (*hand.editor) != nullptr);
+    if (box (*hand.editor) == nullptr)
+        return;
+    box (*hand.editor)->setText ("6");
+    const auto steps = s.history().size();
+    hand.drag (324.0f, 118.0f, -40.0f); // Transpose
+    App::pump (50);
+    CHECK (box (*hand.editor) == nullptr);
+    CHECK_NEAR (s.get (Pid::inGain), 6.0, 1e-4);
+    CHECK_MSG (s.get (Pid::transpose) > 1.0f, s.get (Pid::transpose));
+    CHECK (s.history().size() == steps + 2); // the typed value and the turned knob
+    s.undo();
+    CHECK (s.get (Pid::transpose) == 0.0f && s.get (Pid::inGain) == 6.0f);
+}
