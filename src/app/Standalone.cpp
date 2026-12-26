@@ -2,7 +2,9 @@
 #include "AudioHost.h"
 #include "Updater.h"
 #include "../ui/Editor.h"
+#include "../ui/Theme.h"
 #include <windows.h>
+#include <dwmapi.h>
 
 #if JucePlugin_Build_Standalone
 
@@ -76,13 +78,24 @@ private:
     struct Window final : juce::DocumentWindow
     {
         Window (Program& p, Processor& processor)
-            : DocumentWindow ("Nyzyna", juce::Colour (0xff0f1211), minimiseButton | closeButton), program (p)
+            : DocumentWindow ("Nyzyna", ui::colour::ground, minimiseButton | closeButton), program (p)
         {
             setUsingNativeTitleBar (true);
             setResizable (false, false);
             setContentOwned (processor.createEditorAndMakeActive(), true);
             centreWithSize (getWidth(), getHeight());
+            paintTitleBar();
             setVisible (true);
+        }
+
+        /** The title bar continues the top strip of the interface. Windows 10 knows only the dark mode and refuses the colours. */
+        void paintTitleBar()
+        {
+            const auto set = [w = (HWND) getWindowHandle()] (DWORD what, DWORD value) { DwmSetWindowAttribute (w, what, &value, sizeof (value)); };
+            const auto rgb = [] (juce::Colour c) { return RGB (c.getRed(), c.getGreen(), c.getBlue()); };
+            set (DWMWA_USE_IMMERSIVE_DARK_MODE, TRUE); // light symbols on the buttons
+            set (DWMWA_CAPTION_COLOR, rgb (ui::colour::ground));
+            set (DWMWA_TEXT_COLOR, rgb (ui::colour::ink));
         }
 
         ~Window() override { clearContentComponent(); }
