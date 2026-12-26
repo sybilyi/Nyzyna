@@ -1,5 +1,6 @@
 #include "Editor.h"
 #include "../app/AudioHost.h"
+#include "../app/Updater.h"
 
 namespace nyz::ui
 {
@@ -467,7 +468,12 @@ public:
         metronomePlay.onClick = [this] { ctx.session.metronomeOn = ! ctx.session.metronomeOn; };
         bass.setTooltip ("A bass performance instead of your input: try sounds without an instrument");
         bass.onClick = [this] { ctx.session.testBass = ! ctx.session.testBass; };
-        settings.onClick = [this] { ctx.open (makeSettingsPanel (ctx)); };
+        settings.onClick = [this]
+        {
+            ctx.open (makeSettingsPanel (ctx));
+            if (auto* u = ctx.session.updater; u != nullptr && u->state() != Updater::State::available)
+                u->check(); // the download waits for the button
+        };
         size.setTitle ("Window size");
         size.onClick = [this] { sizeMenu(); };
         for (juce::Component* k : std::initializer_list<juce::Component*> { &tuner, &live, &midi, &tap, &tempo, &bass, &settings, &size })

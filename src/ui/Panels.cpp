@@ -793,6 +793,7 @@ public:
     {
         main.onClick = [this]
         {
+            pressed = true;
             if (updater.state() == Updater::State::ready)
             {
                 updater.restartWanted = true;
@@ -838,7 +839,7 @@ public:
         juce::String title = mine, more;
         switch (s)
         {
-            case S::idle:        more = "Goes online only when you press the button."; break;
+            case S::idle:        more = "Press the button to ask GitHub for a new version."; break;
             case S::checking:    more = u8 ("Asking GitHub…"); break;
             case S::latest:      more = "You have the latest version."; break;
             case S::available:   title = "Version " + updater.version() + " is available"; more = "VST3 plug-in: in the ZIP on the download page."; break;
@@ -850,7 +851,7 @@ public:
         g.setColour (colour::ink);
         g.setFont (font (14.0f, Weight::medium));
         g.drawText (title, r.removeFromTop (20), juce::Justification::centredLeft);
-        g.setColour (s == S::failed ? colour::clip : s == S::latest || s == S::ready ? colour::reed : colour::dim);
+        g.setColour (s == S::failed && pressed ? colour::clip : s == S::latest || s == S::ready ? colour::reed : colour::dim);
         g.setFont (font (12.5f));
         g.drawFittedText (more, r, juce::Justification::topLeft, 2);
     }
@@ -869,6 +870,7 @@ private:
 
     Context& ctx;
     Updater& updater;
+    bool pressed = false; // a player without the internet, who only opened the settings, gets no alarm
     Button main { "Check for updates" }, page { "Download page", {}, Button::Look::outline };
 };
 
@@ -1183,7 +1185,7 @@ public:
         g.setColour (colour::dim);
         g.drawText ("Bass guitar processor, version " JucePlugin_VersionString, 146, 122, 340, 22, juce::Justification::centredLeft);
         g.setColour (colour::ink);
-        g.drawFittedText (u8 ("Free software under the GNU AGPLv3. No registration, no ads. It goes online only when you check for updates or open TONE3000.\n\n"
+        g.drawFittedText (u8 ("Free software under the GNU AGPLv3. No registration, no ads. It goes online only to look for updates when you open Settings, and for TONE3000.\n\n"
                               "All amps, cabinets and pedals are original models. No recordings of other devices were used.\n\n"
                               "Built with JUCE 9. Typeface: Geologica (SIL OFL 1.1). VST is a trademark of Steinberg Media Technologies GmbH."),
                           28, 188, 464, 134, juce::Justification::topLeft, 9);

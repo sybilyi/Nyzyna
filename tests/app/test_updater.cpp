@@ -189,10 +189,9 @@ TEST (update_in_the_settings)
     {
         std::unique_ptr<ui::Editor> editor (static_cast<ui::Editor*> (app.processor.createEditorAndMakeActive()));
         editor->setWindowSize (2);
-        CHECK (press (*editor, "Settings"));
-        frames (*editor, 3);
-        savePicture (*editor, "update_idle");
-        CHECK (f.source->asked.isEmpty());
+        f.source->announce ("1.3.0");
+        CHECK (press (*editor, "Settings") && f.wait() == S::latest);
+        CHECK (f.source->asked.size() == 1);
         const auto step = [&] (const char* button, const char* picture)
         {
             CHECK_MSG (press (*editor, button), button);
@@ -216,6 +215,59 @@ TEST (update_in_the_settings)
         frames (*editor, 3);
         step ("Update", "update_ready");
         CHECK (find (*editor, "Restart") != nullptr && ! f.updater.restartWanted);
+        editor->getAudioProcessor()->editorBeingDeleted (editor.get());
+    }
+    app.session.audio = nullptr;
+    app.session.updater = nullptr;
+}
+
+TEST (update_is_looked_for_when_the_settings_open)
+{
+    App app;
+    AudioHost host (app.processor);
+    Fixture f;
+    app.session.audio = &host;
+    app.session.updater = &f.updater;
+    {
+        std::unique_ptr<ui::Editor> editor (static_cast<ui::Editor*> (app.processor.createEditorAndMakeActive()));
+        editor->setWindowSize (2);
+        const auto open = [&]
+        {
+            CHECK (press (*editor, "Settings"));
+            const auto s = f.wait();
+            frames (*editor, 3);
+            return s;
+        };
+        const auto close = [&] { CHECK (press (*editor, "Close")); };
+        frames (*editor, 3);
+        for (const char* other : { "Tuner", "MIDI", "About" })
+        {
+            CHECK_MSG (press (*editor, other), other);
+            close();
+        }
+        CHECK (f.source->asked.isEmpty()); // the start of the program and the other windows ask for nothing
+
+        f.source->online = false;
+        CHECK (open() == S::failed && f.source->asked.size() == 1);
+        savePicture (*editor, "update_open_offline");
+        close();
+        f.source->online = true;
+        f.source->announce ("1.3.0");
+        CHECK (open() == S::latest && f.source->asked.size() == 2); // every time anew
+        savePicture (*editor, "update_open_latest");
+        close();
+        f.source->announce ("1.4.0");
+        CHECK (open() == S::available && find (*editor, "Update") != nullptr);
+        savePicture (*editor, "update_open_available");
+        App::pump (200);
+        CHECK (f.source->asked.size() == 3 && f.program.loadFileAsString() == "the old program"); // the download waits for the button
+        for (const auto& a : f.source->asked)
+            CHECK_MSG (a == Updater::kFeed, a);
+        close();
+        CHECK (open() == S::available && f.source->asked.size() == 3); // the answer is known
+        CHECK (press (*editor, "Update") && f.wait() == S::ready);
+        close();
+        CHECK (open() == S::ready && f.source->asked.size() == 4);
         editor->getAudioProcessor()->editorBeingDeleted (editor.get());
     }
     app.session.audio = nullptr;

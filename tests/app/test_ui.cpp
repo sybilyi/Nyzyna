@@ -2,6 +2,7 @@
 #include "../harness/Signal.h"
 #include "../harness/Capture.h"
 #include "../../src/app/AudioHost.h"
+#include "../../src/app/Updater.h"
 
 using namespace nyz;
 using names::u8;
@@ -394,6 +395,16 @@ TEST (audio_problem_opens_the_settings)
     AudioHost host (app.processor);
     host.addType (std::make_unique<NoCards>());
     app.session.audio = &host;
+    struct Silent final : Updater::Source
+    {
+        explicit Silent (int& n) : asked (n) {}
+        bool read (const juce::String&, juce::int64, juce::MemoryBlock&, const std::function<bool (juce::int64)>&) override { ++asked; return false; }
+        void cancel() override {}
+        int& asked;
+    };
+    int asked = 0;
+    Updater updater ("1.0.0", Settings::folder().getChildFile ("Nyzyna.exe"), std::make_unique<Silent> (asked));
+    app.session.updater = &updater;
     {
         Window w (app);
         w.editor->setWindowSize (2);
@@ -416,7 +427,9 @@ TEST (audio_problem_opens_the_settings)
         App::pump (50);
         CHECK (find (*w.editor, "Audio Settings") != nullptr);
     }
+    CHECK (asked == 0 && updater.state() == Updater::State::idle); // the player did not open them: nothing goes online
     app.session.audio = nullptr;
+    app.session.updater = nullptr;
 }
 
 TEST (doubler_is_off_in_stereo)

@@ -1,4 +1,4 @@
-NYZYNA 1.4.0
+NYZYNA 1.4.1
 Bass guitar processor for Windows 10 and 11, 64 bit
 ====================================================
 
@@ -59,9 +59,10 @@ PRESETS MADE BY CLAUDE
                                 file and open it with the three dots > "Import preset"
 
 NEW VERSIONS
-  Settings > "Check for updates" asks GitHub for the newest version, "Update" puts it in the
-  place of this program. Your presets and settings stay. Nyzyna goes online only when you
-  press this button or use TONE3000, and there only what you search and play. The plug-in is updated by hand: download
+  When you open Settings, the program asks GitHub for the newest version. "Update" downloads
+  it and puts it in the place of this program; without this button nothing is downloaded.
+  Your presets and settings stay. Nyzyna goes online only for this and for TONE3000, and
+  sends nothing about you to GitHub. The plug-in is updated by hand: download
   the ZIP file and run "Install VST3.cmd" again
     https://github.com/sybilyi/Nyzyna/releases/latest
 
