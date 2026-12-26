@@ -1,5 +1,6 @@
 // Undo, presets, locks, IR files, MIDI control and saved state, without a window.
 #include "App.h"
+#include "../harness/Capture.h"
 #include <Assets.h>
 
 using namespace nyz;
@@ -366,6 +367,169 @@ TEST (user_ir_changes_the_sound)
     CHECK (s.ir (0).name.contains ("bright")); // the old one stays
     s.clearIr (0);
     CHECK (s.ir (0).name.isEmpty());
+}
+
+namespace
+{
+    /** Copies of example models in a folder of their own, as a player would have them. */
+    juce::File models (const char* folder, const juce::StringArray& names)
+    {
+        const auto to = temp (folder);
+        to.deleteRecursively();
+        to.createDirectory();
+        for (const auto& n : names)
+            CHECK (juce::File (examples::path (n.toStdString())).copyFileTo (to.getChildFile (n + ".nam")));
+        return to;
+    }
+
+    /** What the program makes of one plucked string, rendered offline so that everything is ready at once. */
+    std::vector<float> render (App& app)
+    {
+        app.processor.setNonRealtime (true);
+        app.processor.prepareToPlay (48000.0, 256);
+        std::vector<float> out;
+        juce::AudioBuffer<float> b (2, 256);
+        juce::MidiBuffer none;
+        for (int k = 0; k < 150; ++k)
+        {
+            for (int i = 0; i < 256; ++i)
+                for (int c = 0; c < 2; ++c)
+                {
+                    const double t = (k * 256 + i) / 48000.0;
+                    b.setSample (c, i, (float) (0.4 * std::exp (-3.0 * t) * std::sin (6.283185307 * 55.0 * t)));
+                }
+            app.processor.processBlock (b, none);
+            out.insert (out.end(), b.getReadPointer (0), b.getReadPointer (0) + 256);
+        }
+        app.processor.setNonRealtime (false);
+        return out;
+    }
+
+    double apart (const std::vector<float>& a, const std::vector<float>& b)
+    {
+        double d = 0.0, r = 0.0;
+        for (size_t i = 0; i < a.size(); ++i)
+        {
+            d += std::pow ((double) a[i] - b[i], 2.0);
+            r += std::pow ((double) b[i], 2.0);
+        }
+        return 10.0 * std::log10 ((d + 1e-30) / (r + 1e-30));
+    }
+}
+
+TEST (capture_belongs_to_presets_projects_and_history)
+{
+    const auto folder = models ("captures", { "A2", "wavenet_a1_standard" });
+    App app;
+    auto& s = app.session;
+    s.setAmp (1);
+    CHECK (s.capture().name.isEmpty() && ! s.captureInfo() && ! s.canStepCapture());
+    CHECK (s.loadCapture (folder.getChildFile ("A2.nam")).isEmpty());
+    CHECK (s.amp() == Chain::kCapture && s.index (Pid::ampSelect) == 1); // recorded automation of the old switch keeps its meaning
+    CHECK (s.capture().name == "A2" && s.captureInfo() && s.captureInfo()->knowsLevel);
+    CHECK (s.history().back().text == "Capture: A2");
+    s.set (Pid::capInput, 3.0f);
+    const auto want = render (app);
+
+    // A preset carries the file, but not the place it came from.
+    CHECK (s.savePreset ("With a capture", {}).isEmpty() && ! s.presetModified());
+    const auto id = s.currentPreset()->id;
+    CHECK (! s.currentPreset()->file.loadFileAsString().contains ("origin"));
+    const auto project = s.saveState();
+
+    // Undo takes both back in one step.
+    s.undo();
+    s.undo();
+    CHECK (s.amp() == 1 && s.capture().name.isEmpty() && ! s.captureInfo());
+    s.redo();
+    CHECK (s.amp() == Chain::kCapture && s.capture().name == "A2");
+    CHECK (s.loadPreset (s.presets().front().id).isEmpty());
+    CHECK (s.amp() == 0 && s.capture().name.isEmpty()); // a missing control takes its default
+
+    // The original is gone, and so is our copy: the preset alone is enough.
+    folder.deleteRecursively();
+    CHECK (Session::captureFolder().getNumberOfChildFiles (juce::File::findFiles) == 1);
+    Session::captureFolder().deleteRecursively();
+    App other;
+    CHECK (other.session.loadPreset (id).isEmpty() && ! other.session.presetModified());
+    CHECK_MSG (apart (render (other), want) < -90.0, apart (render (other), want));
+
+    // A project names the copy.
+    App third;
+    CHECK (third.session.restoreState (project));
+    App::pump (50);
+    CHECK (third.session.capture().name == "A2" && third.session.capture().error.isEmpty() && ! third.session.presetModified());
+    CHECK_MSG (apart (render (third), want) < -90.0, apart (render (third), want));
+
+    // Without it the signal passes, and the panel says why.
+    Session::captureFolder().deleteRecursively();
+    App fourth;
+    CHECK (fourth.session.restoreState (project));
+    App::pump (50);
+    CHECK (fourth.session.capture().error.contains ("not found") && ! fourth.session.captureInfo());
+    fourth.session.set (Pid::cabOn, 0.0f);
+    fourth.session.set (Pid::eqOn, 0.0f);
+    CHECK (app.play (0.2, {}, 0.3f) > 0.0f);
+    CHECK_NEAR (fourth.play (0.2, {}, 0.3f), 0.3, 0.01);
+}
+
+TEST (capture_files_that_cannot_be_used)
+{
+    const auto folder = models ("bad captures", { "lstm", "wavenet" });
+    App app;
+    auto& s = app.session;
+    CHECK (s.loadCapture (folder.getChildFile ("lstm.nam")).isEmpty());
+    const auto steps = s.history().size();
+    folder.getChildFile ("mine.nam").replaceWithText ("this is no model");
+    CHECK (s.loadCapture (folder.getChildFile ("mine.nam")).isNotEmpty());
+    CHECK (s.loadCapture (folder.getChildFile ("nothing.nam")).isNotEmpty());
+    {
+        juce::FileOutputStream big (folder.getChildFile ("big.nam"));
+        big.setPosition (12 * 1024 * 1024);
+        big.writeByte (32);
+    }
+    CHECK (s.loadCapture (folder.getChildFile ("big.nam")).contains ("10 MB"));
+    CHECK (s.capture().name == "lstm" && s.history().size() == steps); // the old one plays on
+
+    // < and > pass over them: big, lstm, mine, wavenet
+    CHECK (s.canStepCapture() && s.stepCapture (1).isEmpty() && s.capture().name == "wavenet");
+    CHECK (s.stepCapture (1).isEmpty() && s.capture().name == "lstm");
+    CHECK (s.stepCapture (-1).isEmpty() && s.capture().name == "wavenet");
+    folder.getChildFile ("lstm.nam").deleteFile();
+    CHECK (s.stepCapture (1).isNotEmpty() && s.capture().name == "wavenet");
+    s.clearCapture();
+    CHECK (s.capture().name.isEmpty() && ! s.canStepCapture() && s.amp() == Chain::kCapture);
+    s.undo();
+    CHECK (s.capture().name == "wavenet");
+    s.setAmp (2);
+    CHECK (s.amp() == 2 && ! s.on (Pid::capOn) && s.history().back().text == "Amp  Nyzyna Split");
+    s.undo();
+    CHECK (s.amp() == Chain::kCapture);
+}
+
+TEST (capture_is_as_loud_as_the_factory_sounds)
+{
+    for (const char* name : { "A2", "wavenet_a1_standard", "wavenet_a2_feature_test" })
+    {
+        App app;
+        CHECK (app.session.loadCapture (juce::File (examples::path (name))).isEmpty());
+        app.processor.setNonRealtime (true);
+        app.session.testBass = true;
+        app.play (1.0);
+        juce::AudioBuffer<float> b (2, 256);
+        juce::MidiBuffer none;
+        double sum = 0.0;
+        const int blocks = 12 * 48000 / 256;
+        for (int k = 0; k < blocks; ++k)
+        {
+            b.clear();
+            app.processor.processBlock (b, none);
+            sum += 0.5 * (std::pow (b.getRMSLevel (0, 0, 256), 2.0) + std::pow (b.getRMSLevel (1, 0, 256), 2.0));
+        }
+        const double loud = 10.0 * std::log10 (sum / blocks);
+        INFO (name << ": " << loud << " dB RMS");
+        CHECK_MSG (std::abs (loud + 23.0) < 3.0, name << ": " << loud); // Warm Clean: -23
+    }
 }
 
 TEST (midi_learn_and_control)

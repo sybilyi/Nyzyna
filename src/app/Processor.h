@@ -51,7 +51,7 @@ private:
     };
 
     Values soundValues() const noexcept; // the parameters as they can be used with this input
-    void run() override;            // builds speaker responses away from the audio thread
+    void run() override;            // builds speaker responses and captures away from the audio thread
     void timerCallback() override;  // tells the host about a changed delay
 
     juce::SharedResourcePointer<SharedBass> sharedBass;

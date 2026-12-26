@@ -9,7 +9,7 @@ namespace
 
 CabType currentCab (const Session& s)
 {
-    return s.index (Pid::ampSelect) == 2 ? CabType::splitFourTen : s.index (Pid::cabType) == 1 ? CabType::eightTen : CabType::twoTen;
+    return s.amp() == 2 ? CabType::splitFourTen : s.index (Pid::cabType) == 1 ? CabType::eightTen : CabType::twoTen;
 }
 
 struct SlotPids { int on, source, position, distance, level, pan, phase; };
@@ -151,7 +151,7 @@ private:
     CabType shownCab = CabType::twoTen;
     int shownMic = -2, sourceCount = 0;
     bool shownOn = false;
-    Session::IrFile shownFile;
+    Session::UserFile shownFile;
 };
 
 // --- Cabinet with its microphones ------------------------------------------------------------------------------------

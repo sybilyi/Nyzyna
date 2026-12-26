@@ -100,6 +100,7 @@ void Chain::prepare (const Spec& s, const Values& values)
     compressor.prepare (s);    autoWah.prepare (s);     digitalWah.prepare (s);
     octaver.prepare (s);       overdrive.prepare (s);   fuzz.prepare (s);
     amp300.prepare (s);        ampDrive.prepare (s);    ampSplit.prepare (s);
+    capture.prepare (s);
     equaliser.prepare (s);     chorus.prepare (s);      delay.prepare (s);
     reverb.prepare (s);        doubler.prepare (s);     metronome.prepare (s);
     tuner.prepare (s.sampleRate);
@@ -110,7 +111,7 @@ void Chain::prepare (const Spec& s, const Values& values)
     for (auto& p : power)   p.prepare (s);
     for (auto& r : lowGate) r.prepare (s.sampleRate, 12.0);
     for (auto& m : ampMix)  m.prepare (s.sampleRate, 25.0);
-    for (auto& d : dryDelay) d.prepare (std::max (1, transposer.maxLatencySamples()));
+    for (auto& d : dryDelay) d.prepare (std::max (1, transposer.maxLatencySamples() + capture.maxLatencySamples()));
     inGain.prepare (s.sampleRate, 15.0);
     outGain.prepare (s.sampleRate, 15.0);
     for (auto* r : { &duck, &mute, &wet, &bassMix, &bassGain, &dryMove })
@@ -118,10 +119,10 @@ void Chain::prepare (const Spec& s, const Values& values)
 
     // Start exactly at the wanted settings, without fades.
     stereo = values.on (Pid::inputStereo);
-    amp = values.index (Pid::ampSelect);
     fresh = true;
     apply (values, {});
-    for (size_t i = 0; i < 3; ++i)
+    updateLatency();
+    for (size_t i = 0; i < kAmps; ++i)
     {
         ampMix[i].snap ((int) i == amp ? 1.0 : 0.0);
         power[i].snap (powerOn (values, (int) i));
@@ -172,12 +173,17 @@ void Chain::resetMono() noexcept
     gate.reset();       transposer.reset();
     compressor.reset(); autoWah.reset();   digitalWah.reset();
     octaver.reset();    overdrive.reset(); fuzz.reset();
-    amp300.reset();     ampDrive.reset();  ampSplit.reset();
+    amp300.reset();     ampDrive.reset();  ampSplit.reset();  capture.reset();
 }
 
 bool Chain::powerOn (const Values& v, int index) noexcept
 {
-    return v.on (index == 0 ? Pid::a300Power : index == 1 ? Pid::drvPower : Pid::splPower);
+    return v.on (index == 0 ? Pid::a300Power : index == 1 ? Pid::drvPower : index == 2 ? Pid::splPower : Pid::capPower);
+}
+
+void Chain::updateLatency() noexcept
+{
+    latency.store (transposer.latencySamples() + (amp == kCapture ? capture.latencySamples() : 0), std::memory_order_relaxed);
 }
 
 void Chain::apply (const Values& v, const Transport& t) noexcept
@@ -213,7 +219,6 @@ void Chain::apply (const Values& v, const Transport& t) noexcept
 
     gate.setParams ({ v[gateThreshold] });
     transposer.setParams ({ v.index (transpose) });
-    latency.store (transposer.latencySamples(), std::memory_order_relaxed);
     compressor.setParams ({ v[compComp], v[compLevel], v[compBlend] });
     autoWah.setParams ({ v[awahSens], v[awahRange], v[awahAttack], v[awahDecay] });
     DigitalWah::Params dw;
@@ -226,8 +231,8 @@ void Chain::apply (const Values& v, const Transport& t) noexcept
     overdrive.setParams ({ v[odDrive], v[odTone], v[odLevel] });
     fuzz.setParams ({ v[fuzzGain], v[fuzzLevel], v[fuzzTone], v[fuzzMix] });
 
-    amp = clamp (v.index (ampSelect), 0, 2);
-    for (int i = 0; i < 3; ++i)
+    amp = ampIndex (v);
+    for (int i = 0; i < kAmps; ++i)
     {
         ampMix[(size_t) i].target (i == amp ? 1.0 : 0.0);
         power[(size_t) i].setOn (powerOn (v, i));
@@ -250,6 +255,7 @@ void Chain::apply (const Values& v, const Transport& t) noexcept
     d.eqLink = v.on (drvLink);
     ampDrive.setParams (d);
     ampSplit.setParams (splitParams (v));
+    capture.setParams ({ v.on (capPower), v[capInput], v[capOutput], v.on (capNormalize) });
 
     cabinet.setParams (cabParams (v));
     equaliser.setParams (eqParams (v));
@@ -282,7 +288,7 @@ Cabinet::Params Chain::cabParams (const Values& v) noexcept
 {
     using namespace Pid;
     Cabinet::Params p;
-    p.type = v.index (ampSelect) == 2 ? CabType::splitFourTen : v.index (cabType) == 1 ? CabType::eightTen : CabType::twoTen;
+    p.type = ampIndex (v) == 2 ? CabType::splitFourTen : v.index (cabType) == 1 ? CabType::eightTen : CabType::twoTen;
     p.on = v.on (cabOn);
     for (int s = 0; s < 2; ++s)
     {
@@ -370,7 +376,11 @@ void Chain::process (Audio io, const Values& v, const Transport& t) noexcept
         bassMix.target (t.testBass ? 1.0 : 0.0);
         apply (v, now);
         if (t.offline)
+        {
             cabinet.buildNow();
+            capture.buildNow();
+        }
+        updateLatency(); // a new model may need another one
         run (io.slice (start, n));
     }
 }
@@ -502,13 +512,15 @@ bool Chain::runAmps (Audio pre) noexcept
         std::fill_n (under.ch[(size_t) c], n, 0.0f);
     }
 
-    for (int k = 0; k < 3; ++k)
+    for (int k = 0; k < kAmps; ++k)
     {
         const auto s = (size_t) k;
         auto& mix = ampMix[s];
         if (mix.settled() && mix.current() == 0.0)
         {
             ampRuns[s] = false;
+            if (k == kCapture)
+                capture.sleep();
             continue;
         }
 
@@ -520,14 +532,16 @@ bool Chain::runAmps (Audio pre) noexcept
         }
         const auto clear = [&]
         {
-            if (k == 0) amp300.reset(); else if (k == 1) ampDrive.reset(); else ampSplit.reset();
+            if (k == 0) amp300.reset(); else if (k == 1) ampDrive.reset(); else if (k == 2) ampSplit.reset();
         };
         if (! ampRuns[s])
         {
             clear();
             ampRuns[s] = true;
         }
-        power[s].process (out, [&] (Audio a)
+        if (k == kCapture)
+            capture.process (out);
+        else power[s].process (out, [&] (Audio a)
         {
             if (k == 0) amp300.process (a); else if (k == 1) ampDrive.process (a); else ampSplit.processSplit (a, part);
         }, clear);

@@ -50,6 +50,7 @@ void Processor::run()
     while (! threadShouldExit())
     {
         chain.cabinet.buildPending();
+        chain.capture.buildPending();
         wait (10);
     }
 }

@@ -80,6 +80,7 @@ add_dependencies(nyz_engine_tests nam_render)
 
 file(GLOB NYZ_APP_TESTS CONFIGURE_DEPENDS tests/app/*.cpp)
 add_executable(nyz_app_tests ${NYZ_APP_TESTS})
+target_compile_definitions(nyz_app_tests PRIVATE NYZ_NAM_DIR="${NAM_DIR}")
 target_link_libraries(nyz_app_tests PRIVATE Nyzyna nyzdsp NyzynaAssets juce::juce_audio_utils)
 target_compile_definitions(nyz_app_tests PRIVATE $<TARGET_PROPERTY:Nyzyna,COMPILE_DEFINITIONS>)
 target_include_directories(nyz_app_tests PRIVATE $<TARGET_PROPERTY:Nyzyna,INCLUDE_DIRECTORIES>)

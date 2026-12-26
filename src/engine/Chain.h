@@ -1,5 +1,6 @@
 #pragma once
 #include "../dsp/Amp300.h"
+#include "../dsp/AmpCapture.h"
 #include "../dsp/AmpDrive.h"
 #include "../dsp/AmpSplit.h"
 #include "../dsp/Analyser.h"
@@ -77,10 +78,14 @@ public:
     /** io: two channels. In: the instrument, one input copied to both channels or a stereo pair. Out: stereo. */
     void process (Audio io, const Values&, const Transport&) noexcept;
 
-    /** Delay added by the transposer, in samples. */
+    /** Delay added by the transposer and Nyzyna Capture, in samples. */
     int latencySamples() const noexcept { return latency.load (std::memory_order_relaxed); }
     /** Longest time the sound rings on after the input stops, in seconds. The tempo counts while the delay follows it. */
     static double tailSeconds (const Values&, double bpm = 120.0) noexcept;
+
+    /** The amp that is heard: 0 to 2 as in amp.select, 3 = Nyzyna Capture. */
+    static constexpr int kAmps = 4, kCapture = 3;
+    static int ampIndex (const Values& v) noexcept { return v.on (Pid::capOn) ? kCapture : clamp (v.index (Pid::ampSelect), 0, 2); }
 
     /** Block settings that the interface also needs for its graphs. */
     static AmpSplit::Params splitParams (const Values&) noexcept;
@@ -96,6 +101,7 @@ public:
     Amp300 amp300;
     AmpDrive ampDrive;
     AmpSplit ampSplit;
+    AmpCapture capture; // buildPending() belongs on a background thread
     DigitalWah digitalWah;
 
 private:
@@ -103,6 +109,7 @@ private:
     void run (Audio io) noexcept;
     bool runAmps (Audio pre) noexcept; // true while the Split amp is heard
     void resetMono() noexcept;         // everything before the cabinet
+    void updateLatency() noexcept;
     static bool powerOn (const Values&, int index) noexcept;
     void playTestBass (Audio io) noexcept;
     template <typename Fx> void pedal (Switcher&, Fx&, Audio) noexcept;
@@ -126,9 +133,9 @@ private:
     Doubler doubler;
 
     Switcher gateSw, compSw, awahSw, dwahSw, octSw, odSw, fuzzSw, chorusSw, delaySw, reverbSw, doublerSw;
-    std::array<Switcher, 3> power;
-    std::array<Ramp, 3> ampMix, lowGate; // lowGate follows the power switch for the Split amp's separate low band
-    std::array<bool, 3> ampRuns { false, false, false };
+    std::array<Switcher, kAmps> power;     // not used for Nyzyna Capture, which fades inside
+    std::array<Ramp, kAmps> ampMix, lowGate; // lowGate follows the power switch for the Split amp's separate low band
+    std::array<bool, kAmps> ampRuns {};
     Smoothed inGain, outGain;
     Ramp duck;                     // closes the output while the channel count changes
     Ramp mute, wet;                // tuner mute; 1 = processed, 0 = bypassed

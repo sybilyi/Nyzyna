@@ -31,6 +31,12 @@ namespace
     }
 
     juce::String text (const juce::var& v, const char* key, int longest = 200) { return v[key].toString().substring (0, longest); }
+
+    /** The same contents give the same name, so a file is kept only once. */
+    juce::String storedName (int slot, const juce::MemoryBlock& data)
+    {
+        return juce::MD5 (data).toHexString() + (slot == Session::kCaptureFile ? ".nam" : ".wav");
+    }
 }
 
 const std::array<Session::Action, 4> Session::kActions { {
@@ -43,7 +49,7 @@ const std::array<Session::Action, 4> Session::kActions { {
 Session::Session (Chain& c, std::array<Parameter*, Pid::count> p) : chain (c), params (p)
 {
     rescanPresets();
-    steps.push_back ({ "Start", juce::Time::getCurrentTime(), values(), irFiles, {} });
+    steps.push_back ({ "Start", juce::Time::getCurrentTime(), values(), userFiles, {} });
     startTimerHz (30);
 }
 
@@ -126,7 +132,7 @@ void Session::setLocked (int pid, bool shouldLock)
 void Session::push (const juce::String& what)
 {
     steps.resize ((size_t) current + 1);
-    steps.push_back ({ what, juce::Time::getCurrentTime(), values(), irFiles, presetId });
+    steps.push_back ({ what, juce::Time::getCurrentTime(), values(), userFiles, presetId });
     if ((int) steps.size() > kMaxSteps)
         steps.erase (steps.begin());
     current = (int) steps.size() - 1;
@@ -139,7 +145,7 @@ void Session::goTo (int step)
         return;
     current = step;
     const auto& s = steps[(size_t) step];
-    apply (s.values, s.ir, false);
+    apply (s.values, s.files, false);
     if (s.presetId != presetId)
     {
         {
@@ -151,7 +157,7 @@ void Session::goTo (int step)
     changed();
 }
 
-void Session::apply (const Values& v, const IrFiles& files, bool respectLocks)
+void Session::apply (const Values& v, const UserFiles& files, bool respectLocks)
 {
     for (int i = 0; i < Pid::count; ++i)
     {
@@ -161,10 +167,11 @@ void Session::apply (const Values& v, const IrFiles& files, bool respectLocks)
         params[(size_t) i]->set (v[i]);
         params[(size_t) i]->endChangeGesture();
     }
-    for (int s = 0; s < 2; ++s)
-        if (! (files[(size_t) s] == ir (s)) && ! (respectLocks && locks[(size_t) (s == 0 ? Pid::micASource : Pid::micBSource)]))
+    constexpr int owner[] { Pid::micASource, Pid::micBSource, Pid::capOn };
+    for (int s = 0; s < (int) files.size(); ++s)
+        if (! (files[(size_t) s] == ir (s)) && ! (respectLocks && locks[(size_t) owner[s]]))
         {
-            setIr (s, files[(size_t) s]);
+            setFile (s, files[(size_t) s]);
             tellHost();
         }
 }
@@ -206,13 +213,16 @@ juce::String Session::saveState() const
             locked.add (kParams[(size_t) i].id);
     o->setProperty ("locked", locked);
 
-    for (auto& f : irFiles)
+    for (auto& f : userFiles)
     {
         auto* e = new juce::DynamicObject();
         e->setProperty ("name", f.name);
         e->setProperty ("file", f.stored);
+        if (f.origin.isNotEmpty())
+            e->setProperty ("origin", f.origin);
         files.add (e);
     }
+    o->setProperty ("nam", files.removeAndReturn (kCaptureFile));
     o->setProperty ("ir", files);
     o->setProperty ("preset", presetId);
 
@@ -252,7 +262,7 @@ bool Session::restoreState (const juce::String& json)
     for (int i = 0; i < Pid::count; ++i)
         params[(size_t) i]->store (v[i]);
 
-    IrFiles files;
+    UserFiles files;
     {
         const juce::ScopedLock sl (lock);
         locks.reset();
@@ -261,9 +271,14 @@ bool Session::restoreState (const juce::String& json)
                 if (const int i = findParam (id.toString().toRawUTF8()); i >= 0)
                     locks[(size_t) i] = true;
 
+        const auto read = [&] (int s, const juce::var& e)
+        {
+            files[(size_t) s] = { text (e, "name"), juce::File::createLegalFileName (text (e, "file")), {}, text (e, "origin", 2000) };
+        };
         if (auto* a = root["ir"].getArray())
             for (int s = 0; s < juce::jmin (2, a->size()); ++s)
-                files[(size_t) s] = { text ((*a)[s], "name"), juce::File::createLegalFileName (text ((*a)[s], "file")), {} };
+                read (s, (*a)[s]);
+        read (kCaptureFile, root["nam"]);
 
         presetId = text (root, "preset");
         rules.clear();
@@ -294,8 +309,8 @@ bool Session::restoreState (const juce::String& json)
         liveTuner = root["liveTuner"];
         windowSize = (int) real ("window", -1, -1, 4);
     }
-    for (int s = 0; s < 2; ++s)
-        setIr (s, files[(size_t) s]);
+    for (int s = 0; s < (int) files.size(); ++s)
+        setFile (s, files[(size_t) s]);
 
     // The rest touches lists that only the message thread may use.
     auto finish = [ref = juce::WeakReference<Session> (this)]
@@ -303,7 +318,7 @@ bool Session::restoreState (const juce::String& json)
         if (auto* self = ref.get())
         {
             self->readCurrentPreset();
-            self->steps.assign (1, { "Saved state opened", juce::Time::getCurrentTime(), self->values(), self->irFiles, self->presetId });
+            self->steps.assign (1, { "Saved state opened", juce::Time::getCurrentTime(), self->values(), self->userFiles, self->presetId });
             self->current = 0;
             self->changed();
         }
@@ -427,17 +442,17 @@ bool Session::presetModified() const
     for (int i = 0; i < Pid::count; ++i)
         if (inPresets (i) && ! locks[(size_t) i] && std::abs (get (i) - presetValues[i]) > 1.0e-4f * std::abs (presetValues[i]))
             return true;
-    return ! (irFiles == presetIr);
+    return ! (userFiles == presetFiles);
 }
 
 void Session::readCurrentPreset()
 {
     presetValues = {};
-    presetIr = {};
+    presetFiles = {};
     juce::String name;
     juce::StringArray tags;
     if (const auto* p = currentPreset())
-        readPreset (textOf (*p), presetValues, presetIr, name, tags);
+        readPreset (textOf (*p), presetValues, presetFiles, name, tags);
 }
 
 void Session::setFavourite (const juce::String& id, bool yes)
@@ -478,7 +493,7 @@ juce::String Session::textOf (const Preset& p) const
     return {};
 }
 
-juce::String Session::readPreset (const juce::String& json, Values& v, IrFiles& files, juce::String& name, juce::StringArray& tags) const
+juce::String Session::readPreset (const juce::String& json, Values& v, UserFiles& files, juce::String& name, juce::StringArray& tags) const
 {
     const auto root = parseObject (json);
     if (! root["params"].isObject())
@@ -492,22 +507,24 @@ juce::String Session::readPreset (const juce::String& json, Values& v, IrFiles& 
             tags.add (t.toString().substring (0, 40));
 
     files = {};
+    const auto unpack = [&] (int s, const juce::var& e)
+    {
+        juce::MemoryOutputStream data;
+        if (text (e, "name").isEmpty() || ! juce::Base64::convertFromBase64 (data, e["data"].toString()) || data.getDataSize() == 0)
+            return;
+        const auto stored = storedName (s, data.getMemoryBlock());
+        const auto file = folderOf (s).getChildFile (stored);
+        if (! file.existsAsFile())
+        {
+            file.getParentDirectory().createDirectory();
+            file.replaceWithData (data.getData(), data.getDataSize());
+        }
+        files[(size_t) s] = { text (e, "name"), stored, {}, {} };
+    };
     if (auto* a = root["ir"].getArray())
         for (int s = 0; s < juce::jmin (2, a->size()); ++s)
-        {
-            const auto& e = (*a)[s];
-            juce::MemoryOutputStream wav;
-            if (text (e, "name").isEmpty() || ! juce::Base64::convertFromBase64 (wav, e["data"].toString()) || wav.getDataSize() == 0)
-                continue;
-            const auto stored = juce::MD5 (wav.getData(), wav.getDataSize()).toHexString() + ".wav";
-            const auto file = irFolder().getChildFile (stored);
-            if (! file.existsAsFile())
-            {
-                file.getParentDirectory().createDirectory();
-                file.replaceWithData (wav.getData(), wav.getDataSize());
-            }
-            files[(size_t) s] = { text (e, "name"), stored, {} };
-        }
+            unpack (s, (*a)[s]);
+    unpack (kCaptureFile, root["nam"]);
     return {};
 }
 
@@ -529,17 +546,20 @@ juce::String Session::presetJson (const juce::String& name, const juce::StringAr
     o->setProperty ("params", sound);
 
     juce::Array<juce::var> files;
-    for (auto& f : irFiles)
+    for (int s = 0; s < (int) userFiles.size(); ++s)
     {
+        const auto& f = userFiles[(size_t) s];
         auto* e = new juce::DynamicObject();
-        juce::MemoryBlock wav;
-        if (f.stored.isNotEmpty() && irFolder().getChildFile (f.stored).loadFileAsData (wav))
+        juce::MemoryBlock data;
+        if (f.stored.isNotEmpty() && folderOf (s).getChildFile (f.stored).loadFileAsData (data))
         {
             e->setProperty ("name", f.name);
-            e->setProperty ("data", juce::Base64::toBase64 (wav.getData(), wav.getSize()));
+            e->setProperty ("data", juce::Base64::toBase64 (data.getData(), data.getSize()));
         }
         files.add (e);
     }
+    if (const auto model = files.removeAndReturn (kCaptureFile); model.hasProperty ("name"))
+        o->setProperty ("nam", model);
     o->setProperty ("ir", files);
     return juce::JSON::toString (root);
 }
@@ -551,7 +571,7 @@ juce::String Session::loadPreset (const juce::String& id)
         if (p.id != id)
             continue;
         Values v;
-        IrFiles files;
+        UserFiles files;
         juce::String name;
         juce::StringArray tags;
         if (const auto error = readPreset (textOf (p), v, files, name, tags); error.isNotEmpty())
@@ -561,7 +581,7 @@ juce::String Session::loadPreset (const juce::String& id)
                 v[i] = get (i);
         apply (v, files, true);
         presetValues = v;
-        presetIr = files;
+        presetFiles = files;
         {
             const juce::ScopedLock sl (lock);
             presetId = id;
@@ -605,7 +625,7 @@ juce::String Session::writePreset (const juce::File& target, const juce::String&
     if (! file.replaceWithText (presetJson (name, tags)))
         return "Could not write the file.";
     presetValues = values();
-    presetIr = irFiles;
+    presetFiles = userFiles;
     rescanPresets();
     {
         const juce::ScopedLock sl (lock);
@@ -636,7 +656,7 @@ juce::String Session::deletePreset (const juce::String& id)
 juce::String Session::importPreset (const juce::File& file)
 {
     Values v;
-    IrFiles files;
+    UserFiles files;
     juce::String name;
     juce::StringArray tags;
     if (file.getSize() > 64 * 1024 * 1024)
@@ -678,10 +698,27 @@ void Session::stepPreset (int direction)
 
 // --- User IR ---------------------------------------------------------------------------------------------------------
 
-void Session::setIr (int slot, const IrFile& wanted)
+void Session::setFile (int slot, const UserFile& wanted)
 {
-    IrFile f = wanted;
+    UserFile f = wanted;
     f.error = {};
+    if (slot == kCaptureFile)
+    {
+        AmpCapture::ModelPointer model;
+        juce::MemoryBlock data;
+        std::string error;
+        if (f.stored.isEmpty())
+            f = {};
+        else if (! captureFolder().getChildFile (f.stored).loadFileAsData (data))
+            f.error = "NAM file not found. Please choose it again.";
+        else if (model = AmpCapture::read (data.getData(), data.getSize(), error); model == nullptr)
+            f.error = u8 (error.c_str());
+        chain.capture.setModel (model);
+        const juce::ScopedLock sl (lock);
+        userFiles[kCaptureFile] = f;
+        captureModel = model;
+        return;
+    }
     if (f.stored.isEmpty())
     {
         f = {};
@@ -699,7 +736,7 @@ void Session::setIr (int slot, const IrFile& wanted)
             f.error = juce::String::fromUTF8 (error.c_str());
     }
     const juce::ScopedLock sl (lock);
-    irFiles[(size_t) slot] = f;
+    userFiles[(size_t) slot] = f;
 }
 
 juce::String Session::loadIr (int slot, const juce::File& file)
@@ -715,15 +752,15 @@ juce::String Session::loadIr (int slot, const juce::File& file)
         return juce::String::fromUTF8 (error.c_str());
 
     // Our own copy, so the sound survives when the original is moved.
-    const auto stored = juce::MD5 (wav.getData(), wav.getSize()).toHexString() + ".wav";
+    const auto stored = storedName (slot, wav);
     if (! irFolder().createDirectory() || ! irFolder().getChildFile (stored).replaceWithData (wav.getData(), wav.getSize()))
         return "Could not copy the IR file.";
 
     const auto old = ir (slot);
-    setIr (slot, { file.getFileNameWithoutExtension(), stored, {} });
+    setFile (slot, { file.getFileNameWithoutExtension(), stored, {}, {} });
     if (const auto problem = ir (slot).error; problem.isNotEmpty())
     {
-        setIr (slot, old);
+        setFile (slot, old);
         return problem;
     }
     params[(size_t) (slot == 0 ? Pid::micASource : Pid::micBSource)]->set ((float) kIrSource);
@@ -734,9 +771,77 @@ juce::String Session::loadIr (int slot, const juce::File& file)
 
 void Session::clearIr (int slot)
 {
-    setIr (slot, {});
+    setFile (slot, {});
     push (u8 (slot == 0 ? "IR A removed" : "IR B removed"));
     tellHost();
+}
+
+// --- Nyzyna Capture --------------------------------------------------------------------------------------------------
+
+std::optional<AmpCapture::Info> Session::captureInfo() const
+{
+    const juce::ScopedLock sl (lock);
+    return captureModel != nullptr ? std::optional (AmpCapture::info (*captureModel)) : std::nullopt;
+}
+
+juce::String Session::loadCapture (const juce::File& file)
+{
+    juce::MemoryBlock data;
+    if (file.getSize() > (juce::int64) AmpCapture::kMaxBytes) // before it is read into memory
+        return "The file is larger than 10 MB. This is not a model of an amp.";
+    if (! file.loadFileAsData (data))
+        return "Could not read the file.";
+    std::string error;
+    if (AmpCapture::read (data.getData(), data.getSize(), error) == nullptr)
+        return u8 (error.c_str());
+
+    const auto stored = storedName (kCaptureFile, data);
+    const auto own = captureFolder().getChildFile (stored);
+    if (! captureFolder().createDirectory() || (! own.existsAsFile() && ! own.replaceWithData (data.getData(), data.getSize())))
+        return "Could not copy the NAM file.";
+    end();
+    setFile (kCaptureFile, { file.getFileNameWithoutExtension(), stored, {}, file.getFullPathName() });
+    params[Pid::capOn]->set (1.0f);
+    push (u8 ("Capture: ") + file.getFileNameWithoutExtension());
+    tellHost();
+    return {};
+}
+
+void Session::clearCapture()
+{
+    end();
+    setFile (kCaptureFile, {});
+    push ("Capture removed");
+    tellHost();
+}
+
+juce::String Session::stepCapture (int direction)
+{
+    if (! canStepCapture())
+        return {};
+    const juce::File from (capture().origin);
+    auto all = from.getParentDirectory().findChildFiles (juce::File::findFiles, false, "*.nam");
+    all.addIfNotAlreadyThere (from); // it may have been moved since
+    struct { static int compareElements (const juce::File& a, const juce::File& b) { return a.getFileName().compareNatural (b.getFileName()); } } byName;
+    all.sort (byName);
+    const int size = all.size();
+    juce::String problem;
+    for (int k = 1, at = all.indexOf (from); k < size; ++k)
+        if (problem = loadCapture (all[(at + direction * k % size + size) % size]); problem.isEmpty())
+            return {};
+    return problem;
+}
+
+void Session::setAmp (int wanted)
+{
+    if (wanted == amp())
+        return;
+    const auto name = [] (int a) { return a == Chain::kCapture ? juce::String ("Nyzyna Capture") : names::value (Pid::ampSelect, (float) a); };
+    const juce::String text = names::full (Pid::ampSelect) + "  " + name (wanted);
+    if (wanted == Chain::kCapture)
+        set ({ { Pid::capOn, 1.0f } }, text);
+    else
+        set ({ { Pid::capOn, 0.0f }, { Pid::ampSelect, (float) wanted } }, text);
 }
 
 // --- Tempo and tuner -------------------------------------------------------------------------------------------------

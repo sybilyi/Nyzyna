@@ -52,11 +52,13 @@ One JSON text in UTF-8:
 - Values are in the units shown on screen (dB, Hz, ms, %), never 0..1.
 - Switches are `0` or `1`. Lists are the **number** of the entry, counted from 0; a text such as `"Modern"` is ignored.
 - **A misspelt id is skipped without a message**, a value outside the range is moved to its end. So check every file.
-- A pedal sounds only with its `.on` at 1; all pedals are off by default. One amp works at a time: `amp.select`.
+- A pedal sounds only with its `.on` at 1; all pedals are off by default. One amp works at a time: `amp.select`, or Nyzyna Capture with `capture.on`.
 - Not part of a preset: `bypass`, `in.stereo`, tempo, metronome, tuner, MIDI, locks. A locked control keeps its value.
 - `name` up to 80 characters, each tag up to 40. The file name is what favourites and projects remember.
 - Own impulse response: `"ir": [{ "name": "Room", "data": "<the WAV file in standard Base64>" }, {}]`, first entry for mic A,
   second for mic B, plus `"micA.source": 9`. WAV, mono or stereo, up to 30 s, the first 0.2 s are used.
+- Model of an amp the player has as a file: `"nam": { "name": "My Amp", "data": "<the .nam file in standard Base64>" }`, plus
+  `"capture.on": 1`. When it was made with a cabinet, add `"cab.on": 0`.
 
 Check every file (PowerShell, in the presets folder, with the name of your file in the first line; where there is no PowerShell,
 compare every id and range with section 5 in your own way):
@@ -138,7 +140,7 @@ Input, Gate, Transpose, the pedals before the amp, amp, cabinet, equaliser, Doub
 | `transpose` | `semitones` -12..12 (0), whole steps; 0 adds no latency |
 | `doubler` | `on` 0..1 (0); `spread` 0..100 (50) %. Two copies 7 cents apart, left and right; mono input only |
 | `out` | `gain` -24..24 (0) dB |
-| `amp` | `select` 0..2 (0): 0 Nyzyna 300, 1 Nyzyna Drive, 2 Nyzyna Split |
+| `amp` | `select` 0..2 (0): 0 Nyzyna 300, 1 Nyzyna Drive, 2 Nyzyna Split. For Nyzyna Capture see `capture` |
 
 **Pedals before the amp**, in this order
 
@@ -160,6 +162,7 @@ Input, Gate, Transpose, the pedals before the amp, amp, cabinet, equaliser, Doub
 | `drive`, equaliser | `bass` -12..12 (0); `loMids` -12..12 (0); `hiMids` -12..12 (0); `treble` -12..12 (0) dB; `loMidsFreq` 0..2 (1): 200, 400, 800 Hz; `hiMidsFreq` 0..2 (1): 1, 2, 4 kHz; `eqLink` 0..1 (1): 1 = for both paths, 0 = these for the clean path and the next row for the overdriven one |
 | `drive`, second equaliser | `distBass` -12..12 (0); `distLoMids` -12..12 (0); `distHiMids` -12..12 (0); `distTreble` -12..12 (0) dB; `distLoMidsFreq` 0..2 (1); `distHiMidsFreq` 0..2 (1) |
 | `split` | Three bands. `power` 0..1 (1). Low: `lowOn` 0..1 (1); `compression` 0..100 (50); `lowPass` 70..400 (200) Hz; `lowLevel` -24..12 (0) dB. Mid around 400 Hz: `midOn` 0..1 (1); `midDrive` 0..100 (50); `midLevel` -24..12 (-6) dB. High: `highOn` 0..1 (1); `highDrive` 0..100 (50); `highPass` 100..2000 (800) Hz; `highLevel` -24..12 (-6) dB |
+| `capture` | Plays a `.nam` file, the model of a real amp. `on` 0..1 (0): 1 = this amp instead of the one in `amp.select`; `power` 0..1 (1); `input` -24..24 (0) dB, more = more distortion; `output` -24..24 (0) dB; `normalize` 0..1 (1) makes all models about equally loud. Without a file the signal passes |
 
 **Cabinet and microphones.** The low band of Split goes around the cabinet.
 

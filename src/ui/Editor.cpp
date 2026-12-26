@@ -67,8 +67,8 @@ public:
     void tick() override
     {
         const auto& s = ctx.session;
-        const int power[] { Pid::a300Power, Pid::drvPower, Pid::splPower };
-        const bool off[] { false, ! s.on (power[s.index (Pid::ampSelect)]), ! s.on (Pid::cabOn), ! s.on (Pid::eqOn), false };
+        constexpr int power[] { Pid::a300Power, Pid::drvPower, Pid::splPower, Pid::capPower };
+        const bool off[] { false, ! s.on (power[s.amp()]), ! s.on (Pid::cabOn), ! s.on (Pid::eqOn), false };
         for (int i = 0; i < 5; ++i)
             tabs[(size_t) i]->setOff (off[i]);
     }

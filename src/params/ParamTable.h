@@ -147,7 +147,13 @@
     P (reverbOn,      "reverb.on",             "Reverb On",           toggle, 0, 1, 0, 0,           "", "") \
     P (reverbSize,    "reverb.size",           "Reverb Size",         real,   0, 100, 45, 0,        "%", "") \
     P (reverbTone,    "reverb.tone",           "Reverb Tone",         real,   0, 100, 50, 0,        "%", "") \
-    P (reverbMix,     "reverb.mix",            "Reverb Mix",          real,   0, 100, 20, 0,        "%", "")
+    P (reverbMix,     "reverb.mix",            "Reverb Mix",          real,   0, 100, 20, 0,        "%", "") \
+    \
+    P (capOn,         "capture.on",            "Nyzyna Capture On",   toggle, 0, 1, 0, 0,           "", "") /* instead of the amp in amp.select */ \
+    P (capPower,      "capture.power",         "Capture Power",       toggle, 0, 1, 1, 0,           "", "") \
+    P (capInput,      "capture.input",         "Capture Input",       real,   -24, 24, 0, 0,        "dB", "") \
+    P (capOutput,     "capture.output",        "Capture Output",      real,   -24, 24, 0, 0,        "dB", "") \
+    P (capNormalize,  "capture.normalize",     "Capture Normalize",   toggle, 0, 1, 1, 0,           "", "")
 
 namespace nyz
 {

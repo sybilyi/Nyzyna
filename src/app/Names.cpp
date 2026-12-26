@@ -47,7 +47,7 @@ namespace
     const Device devices[] {
         { "compressor", "Compressor" }, { "autowah", "Auto Wah" }, { "digitalwah", "Digital Wah" }, { "octaver", "Octaver" },
         { "overdrive", "Overdrive" }, { "fuzz", "Fuzz" }, { "chorus", "Chorus" }, { "delay", "Delay" }, { "reverb", "Reverb" },
-        { "amp300", "Nyzyna 300" }, { "drive", "Nyzyna Drive" }, { "split", "Nyzyna Split" },
+        { "amp300", "Nyzyna 300" }, { "drive", "Nyzyna Drive" }, { "split", "Nyzyna Split" }, { "capture", "Nyzyna Capture" },
     };
 
     const char* const eqNames[] { "32 Hz", "65 Hz", "125 Hz", "250 Hz", "500 Hz", "1 kHz", "2 kHz", "3.5 kHz", "5 kHz" };

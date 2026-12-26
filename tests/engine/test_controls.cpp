@@ -1,7 +1,7 @@
 // Every control changes the sound. Walks over the whole parameter table, so a control that
 // is added later and forgotten in the chain fails here.
 #include "../../src/engine/Chain.h"
-#include "../harness/Check.h"
+#include "../harness/Capture.h"
 #include "../harness/Signal.h"
 #include <string>
 
@@ -29,6 +29,8 @@ namespace
         auto chain = std::make_unique<Chain>();
         Chain::Transport t;
         t.offline = true;
+        if (v.on (Pid::capOn))
+            chain->capture.setModel (examples::model ("A2"));
         chain->prepare ({ kRate, 256 }, v);
         std::array<Buffer, 2> o { riff (1.0), riff (twoBasses ? 1.5 : 1.0) };
         for (int at = 0, n = (int) o[0].size(); at < n; at += 256)

@@ -179,6 +179,8 @@ struct AmpCapture::Model
     json config;
     std::vector<float> weights;
     double rate = -1.0; // as the file says it, for the library
+    mutable std::once_flag measured;
+    mutable double loudness = kLoudness; // dB RMS, valid after the first unit has been built
 
     /** Cold: prewarm() is still to come. */
     std::unique_ptr<nam::DSP> create (int maxBlock) const
@@ -221,7 +223,6 @@ AmpCapture::ModelPointer AmpCapture::read (const void* data, size_t bytes, std::
         for (const auto* about : { find (inner, "metadata"), find (file, "metadata") })
         {
             i.knowsLevel = number (about, "input_level_dbu", 60.0, i.level) || i.knowsLevel;
-            i.knowsLoudness = number (about, "loudness", 120.0, i.loudness) || i.knowsLoudness;
             if (about != nullptr)
                 i.hasCabinet = i.hasCabinet || text (*about, "gear_type") == "amp_cab" || text (*about, "gear_type") == "amp_pedal_cab";
         }
@@ -261,6 +262,8 @@ struct Unit
     int latency = 0;
     double startAfter = 0.0;
     float levelIn = 1.0f, loudness = 1.0f;
+    double silence = 0.0;              // what the model gives without any input: rarely exactly zero
+    double pole = 0.999;               // of the filter against the direct current that distortion adds, 5 Hz
     float load = 0.0f;
 
     /** clean: warmed up and silent. used: belongs to the audio thread. dirty: belongs to the builder until it is clean. */
@@ -269,6 +272,7 @@ struct Unit
     bool finished = false;             // builder: the audio thread has given it back
 
     // audio thread
+    std::array<double, kMaxChannels> lastIn {}, lastOut {}; // of that filter
     bool waited = false;               // it was wanted while it was dirty
     bool atOnce = false;               // the first block after prepare(): no fade
     Ramp rise;                         // its input opens softly: it would repeat a jump there for as long as its memory lasts
@@ -296,7 +300,7 @@ struct Unit
                 for (int k = 0; k < n; ++k)
                 {
                     check += o[k];
-                    x[k] = (float) o[k];
+                    x[k] = (float) (o[k] - silence);
                 }
                 return isFinite ((float) check);
             }
@@ -309,7 +313,7 @@ struct Unit
             for (int k = 0; k < m; ++k)
             {
                 check += o[k];
-                outF[(size_t) k] = (float) o[k];
+                outF[(size_t) k] = (float) (o[k] - silence);
             }
             if (! isFinite ((float) check))
                 return false;
@@ -319,6 +323,20 @@ struct Unit
         catch (...) { return false; }
     }
 };
+
+/** What is left of a voice without its direct current. */
+void block (Unit& u, size_t c, float* x, int n) noexcept
+{
+    double a = u.lastIn[c], y = u.lastOut[c];
+    for (int i = 0; i < n; ++i)
+    {
+        y = x[i] - a + u.pole * y;
+        a = x[i];
+        x[i] = (float) y;
+    }
+    u.lastIn[c] = a;
+    u.lastOut[c] = isFinite (y) ? y : 0.0;
+}
 
 int latencyFor (double project, double model) noexcept
 {
@@ -384,19 +402,21 @@ struct AmpCapture::Impl
         }
         if (m->info.knowsLevel)
             u->levelIn = (float) dbToGain (kFullScaleDbu - m->info.level);
-        if (m->info.knowsLoudness)
-            u->loudness = (float) dbToGain (clamp (kLoudness - m->info.loudness, -40.0, 40.0));
         for (auto& n : u->net)
             n = m->create (block);
-        u->load = measure (*u->net[1], rate, std::min (64, block));
+        u->pole = std::exp (-kTwoPi * 5.0 / spec.sampleRate);
+        u->net[1]->prewarm();
+        u->load = measure (*u->net[1], rate, std::min (64, block), u->silence);
+        std::call_once (m->measured, [&] { m->loudness = loudnessOf (*u->net[1], rate, block, u->levelIn, u->silence); });
+        u->loudness = (float) dbToGain (clamp (kLoudness - m->loudness, -40.0, 30.0));
         u->warmUp();
         return u;
     }
 
     /** The fastest of a few blocks counts: anything slower was the fault of other programs. */
-    static float measure (nam::DSP& net, double rate, int n)
+    static float measure (nam::DSP& net, double rate, int n, double& silence)
     {
-        std::vector<double> x ((size_t) n, 0.01), y ((size_t) n);
+        std::vector<double> x ((size_t) n), y ((size_t) n);
         auto *in = x.data(), *out = y.data();
         double best = 1.0e9;
         for (int k = 0; k < 24; ++k)
@@ -405,7 +425,37 @@ struct AmpCapture::Impl
             net.process (&in, &out, n);
             best = std::min (best, std::chrono::duration<double> (std::chrono::steady_clock::now() - start).count());
         }
+        silence = isFinite (y.back()) ? y.back() : 0.0;
         return (float) (best * rate / n);
+    }
+
+    /** Four notes in one second, as strong as a passive bass, -32.6 dB RMS. */
+    static double loudnessOf (nam::DSP& net, double rate, int block, double level, double silence)
+    {
+        const int note = (int) (0.25 * rate), all = 4 * note;
+        std::vector<double> x ((size_t) all), y ((size_t) all);
+        constexpr double notes[] { 41.2, 55.0, 73.4, 98.0 };
+        double sum = 0.0;
+        for (int i = 0; i < all; ++i)
+        {
+            const double t = (i % note) / rate, w = kTwoPi * notes[i / note] * t;
+            for (int h = 1; h <= 16; ++h)
+                x[(size_t) i] += std::sin (h * w) * std::exp (-t * (6.0 + 1.5 * h)) * std::pow (h, -1.2);
+            x[(size_t) i] *= 1.0 - std::exp (-t * 500.0);
+            sum += x[(size_t) i] * x[(size_t) i];
+        }
+        const double g = level * dbToGain (-32.6) / std::sqrt (sum / all);
+        for (auto& v : x)
+            v *= g;
+        for (int at = 0; at < all; at += block)
+        {
+            auto *in = x.data() + at, *out = y.data() + at;
+            net.process (&in, &out, std::min (block, all - at));
+        }
+        sum = 0.0;
+        for (const double v : y)
+            sum += (v - silence) * (v - silence);
+        return isFinite (sum) ? 10.0 * std::log10 (sum / all + 1.0e-12) : kLoudness;
     }
 
     std::unique_ptr<Unit> makeSafely (const ModelPointer& m) const
@@ -564,6 +614,7 @@ struct AmpCapture::Impl
             {
                 u.rise.snap (std::exchange (u.atOnce, false) ? 1.0 : 0.0);
                 u.rise.target (1.0);
+                u.lastIn = u.lastOut = {};
                 u.state.store (Unit::used, std::memory_order_relaxed);
             }
         }
@@ -578,6 +629,7 @@ struct AmpCapture::Impl
                 for (size_t i = 0; i < n; ++i)
                     voice[c][i] = input[c][i] * gainIn[i] * u.levelIn * riseNow[i];
                 plays = u.run (c, voice[c].data(), a.n) && plays;
+                block (u, c, voice[c].data(), a.n);
             }
             if (! plays) // silence instead of a bang, and a fresh start
             {
@@ -622,7 +674,7 @@ struct AmpCapture::Impl
         add (*current, a, previous != nullptr ? &swapNow : nullptr, false);
     }
 
-    void sleep() noexcept
+    void rest() noexcept
     {
         if (current == nullptr)
             return;
@@ -631,6 +683,13 @@ struct AmpCapture::Impl
         rest (previous);
         rest (current);
         snap();
+    }
+
+    void sleep() noexcept
+    {
+        rest();
+        if (current != nullptr)
+            current->atOnce = false; // it comes back in the middle of a note
     }
 };
 
@@ -653,7 +712,7 @@ void AmpCapture::sleep() noexcept { impl->sleep(); }
 
 void AmpCapture::reset() noexcept
 {
-    impl->sleep();
+    impl->rest();
     for (auto& d : impl->dry)
         d.reset();
 }

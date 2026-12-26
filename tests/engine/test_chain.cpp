@@ -1,10 +1,11 @@
 // The whole signal path seen from outside, input against output.
 #include "../../src/engine/Chain.h"
-#include "../harness/Check.h"
+#include "../harness/Capture.h"
 #include "../harness/Signal.h"
 #include <chrono>
 #include <limits>
 #include <string>
+#include <thread>
 
 using namespace nyz;
 using sig::Buffer;
@@ -18,6 +19,13 @@ namespace
     };
 
     using Change = std::function<void (Values&, Chain::Transport&, double seconds)>;
+
+    void select (Values& v, int amp)
+    {
+        v[Pid::capOn] = amp == Chain::kCapture ? 1.0f : 0.0f;
+        if (amp != Chain::kCapture)
+            v[Pid::ampSelect] = (float) amp;
+    }
 
     /** Runs a signal through a fresh chain. `change` is called before every block. */
     struct Rig
@@ -47,13 +55,21 @@ namespace
             return o;
         }
         Out run (const Buffer& mono, const Change& change = {}) { return run (mono, mono, change); }
+
+        /** Nyzyna Capture gets a model of the family A2, made at 48 kHz. */
+        void amp (int index)
+        {
+            select (v, index);
+            if (index == Chain::kCapture)
+                chain->capture.setModel (examples::model ("A2"));
+        }
     };
 
     /** The amp a parameter belongs to, -1 for all others. */
     int ampOf (int p)
     {
         const std::string id = kParams[(size_t) p].id;
-        return id.starts_with ("amp300.") ? 0 : id.starts_with ("drive.") ? 1 : id.starts_with ("split.") ? 2 : -1;
+        return id.starts_with ("amp300.") ? 0 : id.starts_with ("drive.") ? 1 : id.starts_with ("split.") ? 2 : id.starts_with ("capture.") ? 3 : -1;
     }
 
     void allPedals (Values& v, bool on)
@@ -66,7 +82,7 @@ namespace
     Values wire()
     {
         Values v;
-        v[Pid::a300Power] = v[Pid::drvPower] = v[Pid::splPower] = 0.0f;
+        v[Pid::a300Power] = v[Pid::drvPower] = v[Pid::splPower] = v[Pid::capPower] = 0.0f;
         v[Pid::cabOn] = v[Pid::eqOn] = 0.0f;
         return v;
     }
@@ -135,11 +151,11 @@ TEST (bypass_is_the_delayed_input)
 
 TEST (silence_stays_silent)
 {
-    for (int amp = 0; amp < 3; ++amp)
+    for (int amp = 0; amp < Chain::kAmps; ++amp)
     {
         Rig r;
         allPedals (r.v, true);
-        r.v[Pid::ampSelect] = (float) amp;
+        r.amp (amp);
         const auto o = r.run (sig::silence (1.0, 48000.0));
         CHECK_MSG (sig::rmsDb (o.l, 24000) < -100.0, amp << ": " << sig::rmsDb (o.l, 24000));
     }
@@ -163,10 +179,11 @@ TEST (sound_dies_away)
 TEST (any_block_length_gives_the_same_sound)
 {
     const auto in = sig::pluck (55.0, 0.5, 1.5, 48000.0);
-    for (int amp = 0; amp < 3; ++amp)
+    for (int amp = 0; amp < Chain::kAmps; ++amp)
     {
         Rig a, b;
-        a.v[Pid::ampSelect] = b.v[Pid::ampSelect] = (float) amp;
+        a.amp (amp);
+        b.amp (amp);
         for (auto* v : { &a.v, &b.v })
             for (const int p : { Pid::compOn, Pid::odOn, Pid::chorusOn, Pid::delayOn, Pid::reverbOn, Pid::gateOn })
                 (*v)[p] = 1.0f;
@@ -211,10 +228,11 @@ TEST (output_gain_is_exact)
 TEST (mono_uses_both_inputs_and_stereo_keeps_them_apart)
 {
     const auto a = sig::sine (110.0, 0.2, 1.0, 48000.0), none = sig::silence (1.0, 48000.0);
-    for (int amp = 0; amp < 3; ++amp)
+    for (int amp = 0; amp < Chain::kAmps; ++amp)
     {
         Rig m, s;
-        m.v[Pid::ampSelect] = s.v[Pid::ampSelect] = (float) amp;
+        m.amp (amp);
+        s.amp (amp);
         s.v[Pid::inputStereo] = 1.0f;
         const auto x = m.run (a, none), y = s.run (a, none);
         CHECK_MSG (std::abs (sig::rmsDb (x.l, 24000) - sig::rmsDb (x.r, 24000)) < 0.01, amp);
@@ -259,10 +277,10 @@ TEST (switching_makes_no_clicks)
     for (int p = 0; p < Pid::count; ++p)
     {
         const auto& info = kParams[(size_t) p];
-        if (! info.isStepped() || p == Pid::transpose || p == Pid::micASource || p == Pid::micBSource || p == Pid::ampSelect)
+        if (! info.isStepped() || p == Pid::transpose || p == Pid::micASource || p == Pid::micBSource || p == Pid::ampSelect || p == Pid::capOn)
             continue;
         Rig r;
-        r.v[Pid::ampSelect] = (float) std::max (0, ampOf (p));
+        r.amp (std::max (0, ampOf (p)));
         r.v[Pid::drvDrive] = r.v[Pid::splMidDrive] = r.v[Pid::splHighDrive] = 0.0f;
         const float from = r.v[p], to = from == info.max ? info.min : info.max;
         const auto o = r.run (in, [&] (Values& v, Chain::Transport&, double s) { v[p] = s < 0.5 || s >= 0.8 ? from : to; });
@@ -292,15 +310,16 @@ TEST (transposing_while_bypassed_makes_no_clicks)
 TEST (changing_amps_makes_no_clicks_or_gaps)
 {
     const auto in = sig::sine (55.0, 0.15, 1.2, 48000.0);
-    for (int from = 0; from < 3; ++from)
-        for (int to = 0; to < 3; ++to)
+    for (int from = 0; from < Chain::kAmps; ++from)
+        for (int to = 0; to < Chain::kAmps; ++to)
         {
             if (from == to)
                 continue;
             Rig r;
             r.v[Pid::drvDrive] = r.v[Pid::splMidDrive] = r.v[Pid::splHighDrive] = 0.0f;
-            r.v[Pid::ampSelect] = (float) from;
-            const auto o = r.run (in, [&] (Values& v, Chain::Transport&, double s) { v[Pid::ampSelect] = (float) (s < 0.5 ? from : to); });
+            r.amp (Chain::kCapture);
+            select (r.v, from);
+            const auto o = r.run (in, [&] (Values& v, Chain::Transport&, double s) { select (v, s < 0.5 ? from : to); });
             const double worst = click (o.l, 48000.0, 0.5, 0.7), steady = std::max (click (o.l, 48000.0, 0.3, 0.5), click (o.l, 48000.0, 0.9, 1.1));
             CHECK_MSG (worst < std::max (steady + 12.0, -78.0), from << " to " << to << ": " << worst << " dB against " << steady);
             double quietest = 0.0;
@@ -308,6 +327,43 @@ TEST (changing_amps_makes_no_clicks_or_gaps)
                 quietest = std::min (quietest, sig::rmsDb (o.l, (size_t) (24000 + 960 * k), (size_t) (24000 + 960 * (k + 1))));
             CHECK_MSG (quietest > -45.0, from << " to " << to << ": " << quietest);
         }
+}
+
+TEST (capture_in_the_chain)
+{
+    const auto in = sig::pluck (55.0, 0.5, 1.0, 44100.0);
+    // Its delay is reported only while it plays, and the bypassed input comes just as late.
+    for (const bool plays : { false, true })
+    {
+        Rig r;
+        r.sr = 44100.0;
+        r.amp (Chain::kCapture);
+        select (r.v, plays ? Chain::kCapture : 0);
+        r.v[Pid::bypass] = 1.0f;
+        r.v[Pid::transpose] = -5.0f;
+        const auto o = r.run (in);
+        const auto late = (size_t) o.latency;
+        CHECK_MSG (diffDb (o.l, in, late, late) < -100.0, plays);
+        Rig t;
+        t.sr = 44100.0;
+        t.v[Pid::transpose] = -5.0f;
+        CHECK_NEAR (o.latency - t.run (in).latency, plays ? r.chain->capture.latencySamples() : 0, 0.0);
+        CHECK (r.chain->capture.latencySamples() > 0);
+    }
+    // It gets one of the two free cabinets, never the one of Split.
+    Values v;
+    v[Pid::ampSelect] = 2.0f;
+    CHECK (Chain::cabParams (v).type == CabType::splitFourTen);
+    v[Pid::capOn] = 1.0f;
+    CHECK (Chain::cabParams (v).type == CabType::twoTen);
+    // Without a model it is a wire.
+    Rig none;
+    none.v = wire();
+    none.v[Pid::capOn] = none.v[Pid::capPower] = 1.0f;
+    none.sr = 44100.0;
+    const auto o = none.run (in);
+    CHECK (o.latency == 0.0);
+    CHECK_MSG (diffDb (o.l, in, 0) < -100.0, diffDb (o.l, in, 0));
 }
 
 TEST (turning_a_knob_makes_no_clicks)
@@ -319,7 +375,7 @@ TEST (turning_a_knob_makes_no_clicks)
         if (info.isStepped())
             continue;
         Rig r;
-        r.v[Pid::ampSelect] = (float) std::max (0, ampOf (p));
+        r.amp (std::max (0, ampOf (p)));
         allPedals (r.v, false);
         r.v[Pid::drvDrive] = r.v[Pid::splMidDrive] = r.v[Pid::splHighDrive] = 0.0f;
         for (int q = p; q >= 0; --q) // the pedal the knob belongs to
@@ -345,7 +401,7 @@ namespace
                 Rig r;
                 r.block = 256;
                 allPedals (r.v, true);
-                r.v[Pid::ampSelect] = (float) std::max (0, ampOf (p));
+                r.amp (std::max (0, ampOf (p)));
                 r.v[p] = top ? kParams[(size_t) p].max : kParams[(size_t) p].min;
                 const auto o = r.run (in);
                 CHECK_MSG (sig::allFinite (o.l) && sig::allFinite (o.r), kParams[(size_t) p].id);
@@ -369,6 +425,9 @@ TEST (wild_automation_and_bad_input_do_no_harm)
     std::uint32_t seed = 3;
     const auto rnd = [&seed] { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.0; };
     r.t.offline = false;
+    r.chain->capture.setModel (examples::model ("wavenet_a1_standard"));
+    std::atomic<bool> stop { false };
+    std::thread builder ([&] { while (! stop) { r.chain->cabinet.buildPending(); r.chain->capture.buildPending(); std::this_thread::sleep_for (std::chrono::milliseconds (1)); } });
     const auto o = r.run (in, [&] (Values& v, Chain::Transport& t, double)
     {
         for (int k = 0; k < 3; ++k)
@@ -379,6 +438,8 @@ TEST (wild_automation_and_bad_input_do_no_harm)
         t.testBass = rnd() < 0.5;
         t.bpm = 40.0 + 200.0 * rnd();
     });
+    stop = true;
+    builder.join();
     CHECK (sig::allFinite (o.l) && sig::allFinite (o.r));
     CHECK_MSG (sig::peak (o.l) < 100.0, sig::peak (o.l));
     // Back to a wire: it must still work.
@@ -524,11 +585,13 @@ TEST (metronome_clicks_over_the_muted_bass)
 TEST (processor_load)
 {
     // Everything on, 64 samples at 48 kHz. It has to play without dropouts next to other programs.
-    for (int amp = 0; amp < 3; ++amp)
+    for (int amp = 0; amp < Chain::kAmps; ++amp)
     {
         Rig r;
         allPedals (r.v, true);
-        r.v[Pid::ampSelect] = (float) amp;
+        r.amp (amp);
+        if (amp == Chain::kCapture)
+            r.chain->capture.setModel (examples::model ("wavenet_a1_standard")); // the heavier family
         r.v[Pid::micBOn] = r.v[Pid::doublerOn] = r.v[Pid::gateOn] = 1.0f;
         r.v[Pid::transpose] = -5.0f;
         const auto in = sig::pluck (55.0, 0.5, 4.0, 48000.0);
@@ -544,6 +607,6 @@ TEST (processor_load)
         }
         const double load = std::chrono::duration<double> (std::chrono::steady_clock::now() - begin).count() / 4.0;
         INFO ("amp " << amp << ": " << 100.0 * load << " % on average, worst block " << 100.0 * worst * 48000.0 / 64.0 << " %");
-        CHECK_MSG (load < 0.15, load);
+        CHECK_MSG (load < (amp == Chain::kCapture ? 0.35 : 0.15), load);
     }
 }

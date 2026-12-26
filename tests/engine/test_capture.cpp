@@ -1,11 +1,10 @@
 // Nyzyna Capture. The example models come with NeuralAmpModelerCore (third_party, never delivered).
 #include "../../src/dsp/AmpCapture.h"
-#include "../harness/Check.h"
+#include "../harness/Capture.h"
 #include "../harness/Signal.h"
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <new>
 #include <thread>
 
@@ -26,13 +25,7 @@ void operator delete (void* p, std::size_t) noexcept { operator delete (p); }
 
 namespace
 {
-const std::string kExamples = NYZ_NAM_DIR "/example_models/";
-
-std::string fileText (const std::string& path)
-{
-    std::ifstream f (path, std::ios::binary);
-    return { std::istreambuf_iterator<char> (f), {} };
-}
+using examples::fileText;
 
 AmpCapture::ModelPointer parse (const std::string& text, std::string* why = nullptr)
 {
@@ -43,7 +36,6 @@ AmpCapture::ModelPointer parse (const std::string& text, std::string* why = null
         *why = error;
     return m;
 }
-AmpCapture::ModelPointer example (const std::string& name) { return parse (fileText (kExamples + name + ".nam")); }
 
 constexpr AmpCapture::Params kPlain { true, 0.0f, 0.0f, false };
 
@@ -151,12 +143,19 @@ TEST (capture_sounds_like_the_library)
     for (const std::string name : { "wavenet_a1_standard", "A2", "lstm", "wavenet_condition_dsp", "wavenet_a2_feature_test" })
     {
         const auto out = (folder / (name + ".wav")).string();
-        const auto command = "\"\"" NYZ_NAM_RENDER "\" \"" + kExamples + name + ".nam\" \"" + input + "\" \"" + out + "\" 2>nul >nul\"";
+        const auto command = "\"\"" NYZ_NAM_RENDER "\" \"" + examples::path (name) + "\" \"" + input + "\" \"" + out + "\" 2>nul >nul\"";
         CHECK (std::system (command.c_str()) == 0);
-        const auto want = wav (out);
-        CHECK (want.size() == x.size());
+        auto want = wav (out);
+        CHECK (want.size() == x.size() && x[0] == 0.0f);
+        // Ours starts at zero whatever the model gives for silence, and lets no direct current through (5 Hz).
+        double last = want[0], y = 0.0;
+        for (auto& v : want)
+        {
+            y = v - std::exchange (last, (double) v) + std::exp (-kTwoPi * 5.0 / 48000.0) * y;
+            v = (float) y;
+        }
 
-        auto m = example (name);
+        auto m = examples::model (name);
         AmpCapture::Params p = kPlain;
         if (AmpCapture::info (*m).knowsLevel) // the tool knows nothing of levels
             p.input = (float) (AmpCapture::info (*m).level - AmpCapture::kFullScaleDbu);
@@ -176,7 +175,7 @@ TEST (capture_sounds_like_the_library)
 TEST (capture_sounds_the_same_at_every_rate)
 {
     const std::vector<double> tones { 41.0, 100.0, 400.0, 1000.0, 2500.0, 5000.0, 8000.0, 10000.0 };
-    const auto m = example ("wavenet_a1_standard");
+    const auto m = examples::model ("wavenet_a1_standard");
     struct Line { double gain, phase; };
     const auto measure = [&] (double sr)
     {
@@ -220,7 +219,7 @@ TEST (capture_sounds_the_same_at_every_rate)
 
 TEST (capture_does_not_care_about_block_lengths)
 {
-    const auto m = example ("A2");
+    const auto m = examples::model ("A2");
     const auto x = sig::pluck (55.0, 0.4, 0.7, 44100.0);
     for (const double sr : { 44100.0, 192000.0 })
     {
@@ -240,7 +239,7 @@ TEST (capture_without_a_model_or_power_is_a_wire)
 
     auto p = kPlain;
     p.power = false;
-    Rig off (example ("A2"), 44100.0, p);
+    Rig off (examples::model ("A2"), 44100.0, p);
     const auto late = (size_t) off.amp.latencySamples();
     CHECK (late > 0);
     const auto y = off.run (x);
@@ -252,12 +251,11 @@ TEST (capture_without_a_model_or_power_is_a_wire)
 
 TEST (capture_levels)
 {
-    const auto text = fileText (kExamples + "A2.nam");
+    const auto text = fileText (examples::path ("A2"));
     const auto m = parse (text);
     const auto& i = AmpCapture::info (*m);
-    CHECK (i.knowsLevel && i.knowsLoudness && ! i.hasCabinet && i.sampleRate == 48000.0);
+    CHECK (i.knowsLevel && ! i.hasCabinet && i.sampleRate == 48000.0);
     CHECK_NEAR (i.level, 14.76, 1e-6);
-    CHECK_NEAR (i.loudness, -26.3839, 1e-3);
     CHECK (AmpCapture::info (*parse (replaced (text, "\"input_level_dbu\": 14.76", "\"gear_type\": \"amp_cab\""))).hasCabinet);
 
     const auto x = sig::pluck (55.0, 0.2, 0.5, 48000.0);
@@ -267,7 +265,18 @@ TEST (capture_levels)
     CHECK_NEAR (sig::rmsDb (Rig (m, 48000.0, p).run (x)) - sig::rmsDb (plain), 6.0, 0.01);
     p = kPlain;
     p.normalize = true;
-    CHECK_NEAR (sig::rmsDb (Rig (m, 48000.0, p).run (x)) - sig::rmsDb (plain), AmpCapture::kLoudness + 26.3839, 0.01);
+    for (const char* name : { "wavenet_a1_standard", "A2", "wavenet_a2_feature_test" }) // whatever the file says about itself
+    {
+        Buffer line;
+        for (const double f : { 41.2, 61.7, 55.0, 98.0 })
+        {
+            const auto one = sig::pluck (f, 0.06, 0.25, 48000.0);
+            line.insert (line.end(), one.begin(), one.end());
+        }
+        const double got = sig::rmsDb (Rig (examples::model (name), 48000.0, p).run (line));
+        INFO (name << ": " << got << " dB RMS from " << sig::rmsDb (line));
+        CHECK_NEAR (got, AmpCapture::kLoudness, 5.0); // another line than the one it measures with; the app tests use the real test bass
+    }
     // Input 0 dB of a file without a level equals the calibrated one turned back by its difference.
     p = kPlain;
     p.input = (float) (14.76 - AmpCapture::kFullScaleDbu);
@@ -279,7 +288,7 @@ TEST (capture_levels)
 // A3: everything that can be switched while a note sounds, with the builder on its own thread
 TEST (capture_changes_without_clicks_or_heap)
 {
-    const std::array<AmpCapture::ModelPointer, 3> models { example ("wavenet_a1_standard"), example ("A2"), nullptr };
+    const std::array<AmpCapture::ModelPointer, 3> models { examples::model ("wavenet_a1_standard"), examples::model ("A2"), nullptr };
     for (const double sr : { 48000.0, 44100.0 })
     {
         auto p = kPlain;
@@ -335,7 +344,7 @@ TEST (capture_changes_without_clicks_or_heap)
 
 TEST (capture_wakes_up_clean)
 {
-    const auto m = example ("wavenet_a1_standard");
+    const auto m = examples::model ("wavenet_a1_standard");
     const auto x = sig::pluck (82.4, 0.5, 0.5, 48000.0);
     const auto want = Rig (m).run (x);
     Rig r (m);
@@ -350,7 +359,7 @@ TEST (capture_wakes_up_clean)
 // A6
 TEST (capture_refuses_what_it_can_not_play)
 {
-    const auto good = fileText (kExamples + "wavenet_a1_standard.nam"), lstm = fileText (kExamples + "lstm.nam");
+    const auto good = fileText (examples::path ("wavenet_a1_standard")), lstm = fileText (examples::path ("lstm"));
     const auto why = [] (const std::string& text)
     {
         std::string error;
@@ -391,7 +400,7 @@ TEST (capture_survives_changed_files)
     int plays = 0, refused = 0;
     for (const std::string name : { "wavenet", "lstm", "wavenet_condition_dsp", "wavenet_a2_feature_test", "slimmable_wavenet", "slimmable_container" })
     {
-        const auto good = fileText (kExamples + name + ".nam");
+        const auto good = fileText (examples::path (name));
         CHECK_MSG (parse (good) != nullptr, name);
         const auto weights = good.find ("\"weights\"");
         for (int round = 0; round < 500; ++round)
@@ -424,7 +433,7 @@ TEST (capture_survives_changed_files)
 TEST (capture_falls_silent_instead_of_exploding)
 {
     // An LSTM whose output weight is huge: finite for a quiet note, infinite for a loud one.
-    const auto text = fileText (kExamples + "wavenet.nam");
+    const auto text = fileText (examples::path ("wavenet"));
     const auto open = text.find ('[', text.rfind ("\"weights\"")), close = text.find (']', open);
     const auto last = text.rfind (',', close);
     const auto m = parse (text.substr (0, last + 1) + " 3e37" + text.substr (close)); // head_scale
@@ -442,7 +451,7 @@ TEST (capture_falls_silent_instead_of_exploding)
 TEST (capture_starts_while_the_sound_card_runs)
 {
     // The real arrangement: one thread plays, one builds, one chooses files.
-    const std::array<AmpCapture::ModelPointer, 3> models { example ("wavenet"), example ("lstm"), example ("wavenet_a2_feature_test") };
+    const std::array<AmpCapture::ModelPointer, 3> models { examples::model ("wavenet"), examples::model ("lstm"), examples::model ("wavenet_a2_feature_test") };
     Rig r (nullptr);
     r.background = true;
     std::atomic<bool> stop { false };

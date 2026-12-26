@@ -21,10 +21,8 @@ public:
     {
         double sampleRate = 48000.0; // the model's own
         bool knowsLevel = false;     // the file says which input level it was made with
-        bool knowsLoudness = false;
         bool hasCabinet = false;     // made of an amp together with its cabinet
         double level = 0.0;          // dBu at full scale
-        double loudness = 0.0;       // dB
     };
 
     /** A file that has been read and checked. */
@@ -34,8 +32,9 @@ public:
     static constexpr size_t kMaxBytes = 10 * 1024 * 1024;
     /** Full scale of the program in dBu, as for the other amps. */
     static constexpr double kFullScaleDbu = 12.2;
-    /** Normalize brings a model to this loudness: as loud as the factory sound Warm Clean. */
-    static constexpr double kLoudness = -18.0;
+    /** Normalize brings a bass line played through any model to this level, dB RMS: as loud as the factory sound Warm Clean.
+        Measured here with a bass line of our own, because many files say nothing about it and the others mean a guitar. */
+    static constexpr double kLoudness = -21.0;
 
     /** Takes some 20 ms. nullptr if the file can not be used; `error` then holds a sentence for the player. */
     static ModelPointer read (const void* data, size_t size, std::string& error);

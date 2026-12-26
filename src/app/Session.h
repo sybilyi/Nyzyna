@@ -54,15 +54,18 @@ public:
     void setLocked (int pid, bool);
 
     // --- History -----------------------------------------------------------------------------------------------------
-    struct IrFile
+    /** A file of the player that belongs to the sound; our own copy of it is used. */
+    struct UserFile
     {
         juce::String name;    // shown to the user; empty = no file
-        juce::String stored;  // file name inside irFolder()
+        juce::String stored;  // file name inside irFolder() or captureFolder()
         juce::String error;
-        bool operator== (const IrFile&) const = default;
+        juce::String origin;  // where the player chose it, for the buttons < and >; never in presets
+        bool operator== (const UserFile& o) const { return name == o.name && stored == o.stored && error == o.error; }
     };
-    using IrFiles = std::array<IrFile, 2>;
-    struct Step { juce::String text; juce::Time time; Values values; IrFiles ir; juce::String presetId; };
+    static constexpr int kCaptureFile = 2;
+    using UserFiles = std::array<UserFile, 3>; // IR of mic A, IR of mic B, model of Nyzyna Capture
+    struct Step { juce::String text; juce::Time time; Values values; UserFiles files; juce::String presetId; };
 
     const std::vector<Step>& history() const noexcept { return steps; } // the first one is the starting point
     int historyIndex() const noexcept { return current; }
@@ -111,9 +114,24 @@ public:
 
     // --- User IR -----------------------------------------------------------------------------------------------------
     static juce::File irFolder() { return Settings::folder().getChildFile ("IR"); }
-    IrFile ir (int slot) const { const juce::ScopedLock sl (lock); return irFiles[(size_t) slot]; }
+    UserFile ir (int slot) const { const juce::ScopedLock sl (lock); return userFiles[(size_t) slot]; }
     juce::String loadIr (int slot, const juce::File&);
     void clearIr (int slot);
+
+    // --- Nyzyna Capture ------------------------------------------------------------------------------------------------
+    static juce::File captureFolder() { return Settings::folder().getChildFile ("NAM"); }
+    UserFile capture() const { return ir (kCaptureFile); }
+    /** Nothing while no model is loaded. */
+    std::optional<AmpCapture::Info> captureInfo() const;
+    /** Also switches to the amp. When the file cannot be used the old model stays; returns the reason for the user. */
+    juce::String loadCapture (const juce::File&);
+    void clearCapture();
+    /** The next file (1) or the one before (-1) in the folder the model came from; those that cannot be used are passed over. */
+    juce::String stepCapture (int direction);
+    bool canStepCapture() const { return juce::File::isAbsolutePath (capture().origin) && juce::File (capture().origin).getParentDirectory().isDirectory(); }
+    /** The amp that is heard, Chain::kCapture included, and the way to choose one: a single step of the history. */
+    int amp() const noexcept { return on (Pid::capOn) ? Chain::kCapture : index (Pid::ampSelect); }
+    void setAmp (int);
 
     /** False while the input is a single channel: stereo mode would only play the same thing twice. */
     std::atomic<bool> stereoSource { true };
@@ -178,14 +196,15 @@ public:
 private:
     void timerCallback() override;
     void push (const juce::String& text);
-    void apply (const Values&, const IrFiles&, bool respectLocks);
-    void setIr (int slot, const IrFile&);
+    void apply (const Values&, const UserFiles&, bool respectLocks);
+    void setFile (int slot, const UserFile&);
+    static juce::File folderOf (int slot) { return slot == kCaptureFile ? captureFolder() : irFolder(); }
     void changed() { changes.sendChangeMessage(); }
     void tellHost() { if (edited) edited(); }
     void publishRules();
     static juce::var toVar (const Values&);
     static void fromVar (const juce::var&, Values&);
-    juce::String readPreset (const juce::String& json, Values&, IrFiles&, juce::String& name, juce::StringArray& tags) const;
+    juce::String readPreset (const juce::String& json, Values&, UserFiles&, juce::String& name, juce::StringArray& tags) const;
     juce::String presetJson (const juce::String& name, const juce::StringArray& tags) const;
     juce::String writePreset (const juce::File&, const juce::String& name, const juce::StringArray& tags);
     juce::String textOf (const Preset&) const;
@@ -205,8 +224,9 @@ private:
     std::vector<Preset> presetList;
     juce::String scanned;                 // folderState() at the last scan
     juce::String presetId;
-    Values presetValues;                  // what presetModified() compares with, presetIr too
-    IrFiles irFiles, presetIr;
+    Values presetValues;                  // what presetModified() compares with, presetFiles too
+    UserFiles userFiles, presetFiles;
+    AmpCapture::ModelPointer captureModel;
 
     std::vector<MidiRule> rules;
     juce::String learnTarget;
