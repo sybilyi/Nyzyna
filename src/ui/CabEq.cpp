@@ -402,28 +402,44 @@ public:
             g.drawRoundedRectangle (slot, 2.5f, 0.8f);
         }
 
-        // The bright line belongs to the faders and meets every one of them. What HPF and LPF make of it is a second, quiet line.
-        const auto sound = Chain::eqParams (shown);
-        auto bands = sound;
+        // One line, which belongs to the faders and meets every one of them. It grows dark where HPF and LPF take the sound away.
+        auto bands = Chain::eqParams (shown), cut = bands;
         bands.hpf = Equaliser::Params().hpf;
         bands.lpf = Equaliser::Params().lpf;
-        const juce::Path line = trace (bands), heard = trace (sound);
+        cut.nine = {};
+        const Equaliser::Curve curve (bands, 96000.0), left (cut, 96000.0);
+        const auto c = ctx.session.on (Pid::eqOn) ? colour::lamp : colour::dim;
+        const float from = xOf (20.0), to = xOf (20000.0);
+        juce::ColourGradient light, glow;
+        for (auto* k : { &light, &glow })
+        {
+            k->point1 = { from, 0.0f };
+            k->point2 = { to, 0.0f };
+        }
+        juce::Path line;
+        for (int i = 0; i <= 400; ++i)
+        {
+            const double hz = 20.0 * std::pow (1000.0, i / 400.0);
+            const float x = xOf (hz), y = yOf ((float) juce::jlimit (-60.0, 24.0, curve.db (hz)));
+            if (i == 0) line.startNewSubPath (x, y); else line.lineTo (x, y);
+            if (i % 5 == 0)
+            {
+                const double at = juce::jlimit (0.0, 1.0, (double) ((x - from) / (to - from)));
+                const float share = (float) juce::jmin (1.0, std::pow (10.0, left.db (hz) / 20.0));
+                light.addColour (at, c.withAlpha (juce::jmax (0.25f, share))); // the faders keep their line
+                glow.addColour (at, c.withAlpha (0.10f * share));
+            }
+        }
         {
             const juce::Graphics::ScopedSaveState save (g);
             g.reduceClipRegion (card.reduced (2.0f).getSmallestIntegerContainer());
-            juce::Path area (heard);
-            area.lineTo (xOf (20000.0), yOf (0.0f));
-            area.lineTo (xOf (20.0), yOf (0.0f));
+            juce::Path area (line);
+            area.lineTo (to, yOf (0.0f));
+            area.lineTo (from, yOf (0.0f));
             area.closeSubPath();
-            const auto c = ctx.session.on (Pid::eqOn) ? colour::lamp : colour::dim;
-            g.setColour (c.withAlpha (0.10f));
+            g.setGradientFill (glow);
             g.fillPath (area);
-            if (! (sound == bands))
-            {
-                g.setColour (colour::dim);
-                g.strokePath (heard, juce::PathStrokeType (1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-            }
-            g.setColour (c);
+            g.setGradientFill (light);
             g.strokePath (line, juce::PathStrokeType (2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
 
@@ -478,19 +494,6 @@ private:
                         + h * t * u * (u * axis.slope[i] - t * axis.slope[i + 1]));
     }
     static float yOf (float db) { return kMiddle - 0.5f * kTravel * db / 12.0f; }
-
-    static juce::Path trace (const Equaliser::Params& p)
-    {
-        const Equaliser::Curve curve (p, 96000.0);
-        juce::Path line;
-        for (int i = 0; i <= 400; ++i)
-        {
-            const double hz = 20.0 * std::pow (1000.0, i / 400.0);
-            const float y = yOf ((float) juce::jlimit (-60.0, 24.0, curve.db (hz)));
-            if (i == 0) line.startNewSubPath (xOf (hz), y); else line.lineTo (xOf (hz), y);
-        }
-        return line;
-    }
 
     Context& ctx;
     PillSwitch on;

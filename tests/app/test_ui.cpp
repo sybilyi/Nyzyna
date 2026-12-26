@@ -458,12 +458,19 @@ TEST (equaliser_line_meets_every_fader)
         {
             const int x = 172 + 107 * i;
             double sum = 0.0, weight = 0.0;
+            int others = 0; // light pixels without the colour of the lamp
             for (int y = ui::kStageTop + 70; y < ui::kStageTop + 420; ++y)
-                if (const auto p = image.getPixelAt (x, y); std::abs (p.getRed() - ui::colour::lamp.getRed()) < 40 && std::abs (p.getGreen() - ui::colour::lamp.getGreen()) < 40)
+            {
+                const auto p = image.getPixelAt (x, y);
+                if (const int colour = p.getRed() - p.getBlue(); colour > 30) // the line may be dark, the area under it has less than 20
                 {
-                    sum += y + 0.5;
-                    weight += 1.0;
+                    sum += colour * (y + 0.5);
+                    weight += colour;
                 }
+                else if (p.getGreen() > 90)
+                    ++others;
+            }
+            CHECK_MSG (others == 0, "HPF " << hpf << ", band " << i + 1 << ": there is a second line");
             const double there = weight > 0.0 ? sum / weight - ui::kStageTop : 0.0, fader = 246.0 - 128.0 * setting[i] / 12.0;
             CHECK_MSG (std::abs (there - fader) < 2.0, "HPF " << hpf << ", band " << i + 1 << ": line at " << there << ", fader at " << fader);
         }

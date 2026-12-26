@@ -31,7 +31,7 @@ amp > cabinet > equaliser > Doubler > Chorus > Delay > Reverb > Output > metrono
 - **Screens:** pedals before the amp, amp, cabinet, equaliser, pedals after. Level meters at input and output. Any window size from 30 % to the whole screen: drag the bottom right corner, or take one of five from the list.
 - **Amps and cabinets:** four amps, one active. The fourth, Nyzyna Capture, plays the player's `.nam` files (NAM models of real amps: WaveNet, its
   nested sizes, LSTM): load, drop into the window, next file of the folder. Microphones are dragged over the speakers; two slots, each with an own IR (WAV) if wanted.
-  Split shows a live spectrum with handles for its bands. The bright line of the equaliser meets every fader, a quiet one shows the sound with HPF and LPF.
+  Split shows a live spectrum with handles for its bands. The line of the equaliser meets every fader and grows dark where HPF and LPF cut.
 - **TONE3000**, second tab of the presets window: own search in the catalogue of NAM models; the player's key and one sign-in (OAuth, PKCE). Presets
   and projects keep a reference (`tone3000`), never the file. A public release with it needs the permission of TONE3000.
 - **Pedals** have fixed places and are switched with the foot switch, any number at a time. The delay has Tap Tempo.
