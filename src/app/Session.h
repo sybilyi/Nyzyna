@@ -12,6 +12,7 @@ namespace nyz
 {
 
 class AudioHost;
+class Updater;
 
 /** Everything about one instance except the sound itself: edits with undo, presets, locks, IR files, MIDI control,
     tempo, tuner and metronome settings, saving and loading. The interface talks to this class only.
@@ -27,7 +28,8 @@ public:
 
     juce::ChangeBroadcaster changes;
     Chain& chain;
-    AudioHost* audio = nullptr;         // only in the standalone program
+    AudioHost* audio = nullptr;         // these two only in the standalone program
+    Updater* updater = nullptr;
     bool standalone() const noexcept { return audio != nullptr; }
     juce::SharedResourcePointer<Settings> settings;
 

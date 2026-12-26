@@ -29,7 +29,8 @@ Signal path: input or test bass > Input > Gate > Transpose > Compressor > Auto W
 amp > cabinet > equaliser > Doubler > Chorus > Delay > Reverb > Output > metronome click. The order is fixed; every switch fades, nothing clicks.
 
 - **Screens:** pedals before the amp, amp, cabinet, equaliser, pedals after. Level meters at input and output. Five window sizes, 70 to 150 %.
-- **Amps and cabinets:** three amps, one active. Microphones are dragged over the speakers; two slots, each with an own IR (WAV) if wanted.
+- **Amps and cabinets:** four amps, one active. The fourth, Nyzyna Capture, plays the player's `.nam` files (NAM models of real amps: WaveNet, its
+  nested sizes, LSTM): load, drop into the window, next file of the folder. Microphones are dragged over the speakers; two slots, each with an own IR (WAV) if wanted.
   Split shows a live spectrum with handles for its bands. The equaliser shows its true curve.
 - **Pedals** have fixed places and are switched with the foot switch, any number at a time. The delay has Tap Tempo.
 - **Presets:** eight factory sounds, own ones; save, save as, delete, import, export, previous and next, search, tags, favourites.
@@ -42,9 +43,10 @@ amp > cabinet > equaliser > Doubler > Chorus > Delay > Reverb > Output > metrono
 - **MIDI:** controllers, notes and program changes switch pedals and turn knobs; also next and previous preset, tap tempo, tuner mute.
   A program change without an assignment opens the preset with that number in the list: factory ones first, then own ones by name.
 - **Test Bass** plays a built-in bass line instead of the input.
-- **Settings** (program only): driver (ASIO and Windows audio), output, pair of output channels, input, input channel, sample rate, buffer, latency.
-- **Files:** `%APPDATA%\Nyzyna` holds `Presets` (or the folder of your choice), `IR`, `settings.xml` and `state.json`. The environment variable `NYZYNA_HOME` names
-  another folder instead, useful for tests. The program sends nothing to the network.
+- **Settings** (program only): driver (ASIO and Windows audio), output, pair of output channels, input, input channel, sample rate, buffer, latency,
+  `Check for updates`: asks GitHub, checks size and SHA-256, replaces the running program, offers a restart.
+- **Files:** `%APPDATA%\Nyzyna` holds `Presets` (or the folder of your choice), `IR`, `NAM`, `settings.xml` and `state.json`. The environment variable `NYZYNA_HOME` names
+  another folder instead, useful for tests. The program goes online only for `Check for updates`.
 
 ## 4. Code, build, tests
 
@@ -52,17 +54,18 @@ amp > cabinet > equaliser > Doubler > Chorus > Delay > Reverb > Output > metrono
 src/params/ParamTable.h   the only list of parameters; sound, plug-in, interface, presets and tests read it
 src/dsp/                  one device per file pair; core/ has filters, smoothing, oversampling, FFT; no JUCE
 src/engine/Chain          the signal path; no JUCE
-src/app/                  Session: presets, undo, locks, IR files, MIDI, tempo, saving. Processor: the plug-in. AudioHost: sound card
+src/app/                  Session: presets, undo, locks, IR files, MIDI, tempo, saving. Processor: the plug-in. AudioHost: sound card. Updater
 src/ui/                   the interface, 1200 x 800 units scaled as a whole; talks to Session only
 assets/                   presets, fonts, pictures, test bass, layout.json; blender/ renders the pictures; release/ texts for the download
 ```
 
-Needs Visual Studio 2022 build tools, CMake, Ninja, Python, Git Bash, and JUCE 9.0.7 in `third_party/JUCE` (patched by the build script).
+Needs Visual Studio 2022 build tools, CMake, Ninja, Python, Git Bash, and in `third_party/`: `JUCE` 9.0.7, `nam` (NeuralAmpModelerCore 0.6.2),
+`eigen` 5.0.1, `audiodsptools` (only for the tests). The build script patches the first two.
 
 ```
 bash scripts/build.sh             everything, into build/rel
 bash scripts/tests.sh engine      the sound chain
-bash scripts/tests.sh app         program and interface, pictures of every screen in build/shots
+bash scripts/tests.sh app         program and interface, pictures of every screen in build/shots; NYZ_ONLINE=1: the update from GitHub too
 bash scripts/t.sh <name>          one device, tests/dsp/test_<name>.cpp
 python tests/host/reaper.py       the plug-in inside REAPER
 python scripts/release.py         release/Nyzyna-<version> and the ZIP files; commit first
@@ -70,6 +73,7 @@ python scripts/release.py         release/Nyzyna-<version> and the ZIP files; co
 
 - Parameter ids are written into presets and projects: never rename or reuse one, only append. A new control needs a row in
   `ParamTable.h`, its use in `Chain::apply`, its place in the interface and a line in `assets/release/CLAUDE.md`.
+- `capture.on` stands beside `amp.select` and not in it, so that automation recorded with three amps keeps its meaning: use `Session::amp()`, `setAmp()`.
 - The audio thread must not allocate, lock or touch files. The tests check it.
 - Names, pictures and sounds are our own. Licences of JUCE, the fonts and other parts stay in the download (`THIRD-PARTY.txt`).
 - `docs/`, `.claude/`, `build/`, `release/` and `third_party/` stay on the disk and are not committed.

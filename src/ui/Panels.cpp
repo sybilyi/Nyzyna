@@ -1,5 +1,6 @@
 #include "Screens.h"
 #include "../app/AudioHost.h"
+#include "../app/Updater.h"
 #include <numeric>
 
 namespace nyz::ui
@@ -745,11 +746,98 @@ private:
     Toggle fast { "Hardware graphics (turn off if the window stays empty or flickers)" };
 };
 
+/** Version of the program and the way to the next one. */
+class UpdateRow final : public juce::Component, public Live, private juce::ChangeListener
+{
+public:
+    UpdateRow (Context& c, Updater& u) : ctx (c), updater (u)
+    {
+        main.onClick = [this]
+        {
+            if (updater.state() == Updater::State::ready)
+            {
+                updater.restartWanted = true;
+                juce::JUCEApplicationBase::quit();
+            }
+            else if (updater.state() == Updater::State::available && updater.canInstall())
+                updater.install();
+            else
+                updater.check();
+        };
+        page.onClick = [] { juce::URL (Updater::kPage).launchInDefaultBrowser(); };
+        addAndMakeVisible (main);
+        addChildComponent (page);
+        ctx.live.add (this);
+        updater.changes.addChangeListener (this);
+        changeListenerCallback (nullptr);
+    }
+    ~UpdateRow() override
+    {
+        updater.changes.removeChangeListener (this);
+        ctx.live.remove (this);
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().withSizeKeepingCentre (getWidth(), 32);
+        main.setBounds (r.removeFromRight (150));
+        r.removeFromRight (8);
+        page.setBounds (r.removeFromRight (124));
+    }
+
+    void tick() override
+    {
+        if (updater.state() == Updater::State::downloading)
+            repaint();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        using S = Updater::State;
+        const auto s = updater.state();
+        const juce::String mine = "Version " + updater.current();
+        juce::String title = mine, more;
+        switch (s)
+        {
+            case S::idle:        more = "Goes online only when you press the button."; break;
+            case S::checking:    more = u8 ("Asking GitHub…"); break;
+            case S::latest:      more = "You have the latest version."; break;
+            case S::available:   title = "Version " + updater.version() + " is available"; more = "VST3 plug-in: in the ZIP on the download page."; break;
+            case S::downloading: title = "Downloading version " + updater.version(); more = juce::String (juce::roundToInt (100.0f * updater.progress())) + " %"; break;
+            case S::ready:       title = "Version " + updater.version() + " is installed"; more = "Restart Nyzyna to use it."; break;
+            case S::failed:      more = updater.problem(); break;
+        }
+        auto r = getLocalBounds().withRight ((page.isVisible() ? page.getX() : main.getX()) - 12).withSizeKeepingCentre ((page.isVisible() ? page.getX() : main.getX()) - 12, more.containsChar ('\n') ? 54 : 38);
+        g.setColour (colour::ink);
+        g.setFont (font (14.0f, Weight::medium));
+        g.drawText (title, r.removeFromTop (20), juce::Justification::centredLeft);
+        g.setColour (s == S::failed ? colour::clip : s == S::latest || s == S::ready ? colour::reed : colour::dim);
+        g.setFont (font (12.5f));
+        g.drawFittedText (more, r, juce::Justification::topLeft, 2);
+    }
+
+private:
+    void changeListenerCallback (juce::ChangeBroadcaster*) override
+    {
+        using S = Updater::State;
+        const auto s = updater.state();
+        const bool fits = s == S::available && updater.canInstall();
+        main.setButtonText (s == S::ready ? "Restart" : fits ? "Update" : "Check for updates");
+        main.setEnabled (! updater.busy());
+        page.setVisible (s == S::available || (s == S::failed && Updater::newer (updater.version(), updater.current())));
+        repaint();
+    }
+
+    Context& ctx;
+    Updater& updater;
+    Button main { "Check for updates" }, page { "Download page", {}, Button::Look::outline };
+};
+
 class AudioPanel final : public Panel, public Live, private juce::ChangeListener
 {
 public:
     AudioPanel (Context& c, AudioHost& a)
-        : Panel (c, "Audio Settings", 640, 540), host (a), level (c, [&a] { return a.inputPeak(); }), render (c)
+        : Panel (c, "Audio Settings", 640, c.session.updater != nullptr ? 614 : 540), host (a), level (c, [&a] { return a.inputPeak(); }), render (c)
     {
         Chooser* const all[] { &type, &output, &outputPair, &input, &channel, &rate, &buffer };
         for (int i = 0; i < kRows; ++i)
@@ -818,6 +906,12 @@ public:
         addAndMakeVisible (level);
         render.setBounds (switchAt (24, 496, 560, 26));
         addAndMakeVisible (render);
+        if (ctx.session.updater != nullptr)
+        {
+            update = std::make_unique<UpdateRow> (c, *ctx.session.updater);
+            update->setBounds (24, 542, 592, 56);
+            addAndMakeVisible (*update);
+        }
         ctx.live.add (this);
         host.changes.addChangeListener (this);
         refresh();
@@ -866,6 +960,11 @@ public:
                               : host.choice().buffer > 256 ? "This delay can be felt while playing: try a buffer of 64 or 128."
                                                            : "If you hear clicks, increase the buffer."), r, juce::Justification::bottomLeft, 2);
         caption (g, "Level", { 560, 322, 64, 16 }, juce::Justification::centred);
+        if (update != nullptr)
+        {
+            g.setColour (colour::line);
+            g.fillRect (24, 533, 592, 1);
+        }
     }
 
 private:
@@ -954,6 +1053,7 @@ private:
     Button panel { "Driver", {}, Button::Look::outline };
     Meter level;
     RenderSwitch render;
+    std::unique_ptr<UpdateRow> update;
     int wait = 0;
 };
 
@@ -991,7 +1091,7 @@ public:
         g.setColour (colour::dim);
         g.drawText ("Bass guitar processor, version " JucePlugin_VersionString, 146, 122, 340, 22, juce::Justification::centredLeft);
         g.setColour (colour::ink);
-        g.drawFittedText (u8 ("Free software under the GNU AGPLv3. No registration, no ads, no internet access.\n\n"
+        g.drawFittedText (u8 ("Free software under the GNU AGPLv3. No registration, no ads. It goes online only when you check for updates.\n\n"
                               "All amps, cabinets and pedals are original models. No recordings of other devices were used.\n\n"
                               "Built with JUCE 9. Typeface: Geologica (SIL OFL 1.1). VST is a trademark of Steinberg Media Technologies GmbH."),
                           28, 188, 464, 134, juce::Justification::topLeft, 9);

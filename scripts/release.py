@@ -32,6 +32,36 @@ PARTS = [
 ]
 
 
+NAM = ROOT / "third_party/nam"
+EIGEN = ROOT / "third_party/eigen"
+MIT = """Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation
+files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy,
+modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."""
+
+
+def capture_parts():
+    """The player for .nam files."""
+    read = lambda p: p.read_text(encoding="utf-8").strip()
+    json = read(NAM / "Dependencies/nlohmann/json.hpp")
+    owners = sorted(set(re.findall(r"SPDX-FileCopyrightText: (.+)", json)))
+    if "SPDX-License-Identifier: MIT" not in json or not owners:
+        sys.exit("the licence of nlohmann/json has changed")
+    return [
+        ("NeuralAmpModelerCore 0.6.2 (MIT), changed: it refuses files with too few weights", read(NAM / "LICENSE")),
+        ("Eigen 5.0.1 (MPL 2.0, one file Apache 2.0), unchanged. Source: https://gitlab.com/libeigen/eigen",
+         read(EIGEN / "COPYING.MPL2") + "\n\n" + read(EIGEN / "COPYING.APACHE")),
+        ("JSON for Modern C++ (MIT)", "\n".join("Copyright " + o for o in owners) + "\n\n" + MIT),
+    ]
+
+
 def licence(folder):
     names = re.compile(r"(?i)^(flac )?(licen[cs]e|copying|copyright)([._-].*)?$")
     found = sorted((p for p in folder.rglob("*") if p.is_file() and names.match(p.name)), key=lambda p: (len(p.parts), p.name))
@@ -68,6 +98,7 @@ def main():
         if text is None:
             sys.exit(f"no licence text found for {title}")
         blocks.append((title, text))
+    blocks += capture_parts()
     for f in sorted((ROOT / "assets/fonts").glob("*-OFL.txt")):
         blocks.append((f"Typeface {f.name[:-8]}", f.read_text(encoding="utf-8").strip()))
     line = "=" * 100

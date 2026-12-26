@@ -1,6 +1,8 @@
 #include <juce_audio_plugin_client/detail/juce_CheckSettingMacros.h>
 #include "AudioHost.h"
+#include "Updater.h"
 #include "../ui/Editor.h"
+#include <windows.h>
 
 #if JucePlugin_Build_Standalone
 
@@ -14,7 +16,11 @@ public:
     const juce::String getApplicationName() override { return "Nyzyna"; }
     const juce::String getApplicationVersion() override { return JucePlugin_VersionString; }
     /** One copy for each settings folder. */
-    bool moreThanOneInstanceAllowed() override { return Settings::ownFolder().isNotEmpty(); }
+    bool moreThanOneInstanceAllowed() override
+    {
+        waitForOldProgram(); // the first question JUCE asks
+        return Settings::ownFolder().isNotEmpty();
+    }
     void anotherInstanceStarted (const juce::String&) override
     {
         if (window != nullptr)
@@ -23,6 +29,8 @@ public:
 
     void initialise (const juce::String& arguments) override
     {
+        const auto program = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
+        Updater::tidyUp (program);
         juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_Standalone);
         processor = std::make_unique<Processor>();
         juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_Undefined);
@@ -33,6 +41,8 @@ public:
 
         host = std::make_unique<AudioHost> (*processor);
         processor->session().audio = host.get();
+        updater = std::make_unique<Updater> (JucePlugin_VersionString, program);
+        processor->session().updater = updater.get();
         if (! arguments.contains ("--no-audio"))
             host->openSaved();
 
@@ -55,6 +65,9 @@ public:
         window = nullptr;
         host = nullptr;
         processor = nullptr;
+        if (updater->restartWanted)
+            updater->program().startAsProcess (getCommandLineParameters().upToFirstOccurrenceOf (kAfter, false, false).trim() + " " + kAfter + juce::String (GetCurrentProcessId()));
+        updater = nullptr;
     }
 
     void systemRequestedQuit() override { quit(); }
@@ -85,6 +98,19 @@ private:
         Program& program;
     };
 
+    static constexpr const char* kAfter = "--after-update=";
+
+    /** After an update the old program is still on its way out: it holds the sound card, its file and the settings. */
+    static void waitForOldProgram()
+    {
+        const auto id = (DWORD) getCommandLineParameters().fromFirstOccurrenceOf (kAfter, false, false).getLargeIntValue();
+        if (const auto old = id != 0 ? OpenProcess (SYNCHRONIZE, FALSE, id) : nullptr)
+        {
+            WaitForSingleObject (old, 10000);
+            CloseHandle (old);
+        }
+    }
+
     static juce::File stateFile() { return Settings::folder().getChildFile ("state.json"); }
 
     void save()
@@ -101,6 +127,7 @@ private:
 
     std::unique_ptr<Processor> processor;
     std::unique_ptr<AudioHost> host;
+    std::unique_ptr<Updater> updater;
     std::unique_ptr<Window> window;
     juce::String saved;
 };

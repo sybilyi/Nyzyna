@@ -1,4 +1,4 @@
-NYZYNA 1.2.2
+NYZYNA 1.3.0
 Bass guitar processor for Windows 10 and 11, 64 bit
 ====================================================
 
@@ -31,8 +31,13 @@ EVERYDAY USE
   Undo / redo / save    Ctrl+Z / Ctrl+Y / Ctrl+S
   Tuner                 choose your tuning at the top of the tuner: 26 tunings for 4, 5 and 6
                         strings, or Chromatic for any note
-  Amps                  one of the three works at a time, the bright one at the bottom, with
+  Amps                  one of the four works at a time, the bright one at the bottom, with
                         the cabinet under it; a preset remembers both. Pedals work together, in any number
+  Nyzyna Capture        the fourth amp plays a .nam file, the model of a real amp. Press "Load"
+                        or drop the file into the window; the arrows take the next file of the
+                        same folder. No models are included, people share theirs on the internet.
+                        When the model was made with a cabinet, switch ours off (Cabinet section).
+                        A preset carries the file inside
   Song presets          Pneuma Intro, Floods Intro, Bell Tolls Intro, Ace of Spades, Freak on
                         a Leash: our own settings after what the players are known to use.
                         The bass, the strings and the pick do the rest
@@ -48,8 +53,15 @@ PRESETS MADE BY CLAUDE
     in the browser              attach CLAUDE.md to the chat, ask for a sound, download the
                                 file and open it with the three dots > "Import preset"
 
+NEW VERSIONS
+  Settings > "Check for updates" asks GitHub for the newest version, "Update" puts it in the
+  place of this program. Your presets and settings stay. Nyzyna goes online only when you
+  press this button and sends nothing about you. The plug-in is updated by hand: download
+  the ZIP file and run "Install VST3.cmd" again
+    https://github.com/sybilyi/Nyzyna/releases/latest
+
 YOUR FILES
-  Presets, IR files and settings are in  %APPDATA%\Nyzyna
+  Presets, IR files, .nam files and settings are in  %APPDATA%\Nyzyna
   The three dots next to "Save As" > "Open presets folder" shows the presets. A preset file
   that you put there appears in the list at once, in the program and in the plug-in.
   "Choose presets folder" takes another folder and copies your presets there; a plug-in
@@ -60,7 +72,8 @@ YOUR FILES
 
 IF SOMETHING IS WRONG
   Window empty or flickering   Settings: turn "Hardware graphics" off
-  Clicks in the sound          Settings: choose a larger buffer
+  Clicks in the sound          Settings: choose a larger buffer. "Heavy model" on Nyzyna Capture:
+                               this .nam file is too much for the computer, take a smaller one
   No sound                     When the audio device fails, Settings open with the reason and
                                "No audio" stands at the bottom right. When "Tuner" at the
                                bottom left is lit, a MIDI pedal has muted the sound: press
