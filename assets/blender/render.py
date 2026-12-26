@@ -164,7 +164,7 @@ def job_amp300(did, dev):
 
 
 def job_plain(did, dev):
-    """Drive, Split panel and cabinets: one body picture and its shadow."""
+    """Drive, Split panel, Capture and cabinets: one body picture and its shadow."""
     nz.reset(samples(1536))
     nz.studio()
     z, depth = 0.0, dev.get("depth", 0)
@@ -173,6 +173,8 @@ def job_plain(did, dev):
         depth = nz.DRIVE_DEPTH
     elif dev["kind"] == "rack":
         nz.split_panel(dev, nz.PRINTS)
+    elif dev["kind"] == "capture":
+        z = nz.capture_head(dev, nz.PRINTS)
     else:
         nz.cabinet(dev, nz.PRINTS)
     nz.place_controls(dev, z)

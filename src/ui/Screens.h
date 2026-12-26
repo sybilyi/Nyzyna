@@ -23,6 +23,14 @@ void openPresetFolder (Context&); // makes it when there is none yet
 std::unique_ptr<Panel> makeSavePanel (Context&);
 std::unique_ptr<Panel> makeAboutPanel (Context&);
 
+/** What the display of Nyzyna Capture says. load: part of one processor core that the model takes. */
+struct CaptureText
+{
+    CaptureText (const Session::UserFile&, const std::optional<AmpCapture::Info>&, bool cabinetOn, float load);
+    juce::String title, details, warning;
+    bool empty = false, failed = false; // no file yet; the file can not be used
+};
+
 /** One rendered device with its controls, lamps and light. */
 class DeviceView : public juce::Component, public Live
 {

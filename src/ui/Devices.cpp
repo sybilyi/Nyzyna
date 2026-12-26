@@ -173,7 +173,7 @@ private:
 
 // --- Amps ------------------------------------------------------------------------------------------------------------
 
-/** Text tile of the rig strip. */
+/** Text tile of the rig strip. The heads are the entries of one list, although Nyzyna Capture has a parameter of its own. */
 class Tile final : public Control
 {
 public:
@@ -184,7 +184,7 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        const bool active = ctx.session.index (pid()) == choice;
+        const bool active = chosen() == choice;
         const auto tint = active ? colour::ink : isMouseOver() ? colour::ink.withAlpha (0.75f) : colour::dim;
         auto r = getLocalBounds().toFloat();
         if (shape == Shape::head)
@@ -220,20 +220,130 @@ public:
     void mouseUp (const juce::MouseEvent& e) override
     {
         if (! e.mods.isPopupMenu() && contains (e.getPosition()))
-            ctx.session.set (pid(), (float) choice);
+            choose (choice);
+    }
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override
+    {
+        if (! w.isInertial && w.deltaY != 0.0f)
+            choose (juce::jlimit (0, shape == Shape::head ? Chain::kAmps - 1 : 1, chosen() + (w.deltaY > 0.0f ? 1 : -1)));
     }
     bool keyPressed (const juce::KeyPress& k) override
     {
         if (! k.isKeyCode (juce::KeyPress::returnKey) && ! k.isKeyCode (juce::KeyPress::spaceKey))
             return false;
-        ctx.session.set (pid(), (float) choice);
+        choose (choice);
         return true;
+    }
+    void tick() override
+    {
+        Control::tick();
+        if (const int now = chosen(); std::exchange (shown, now) != now)
+            repaint();
     }
 
 private:
-    int choice;
+    int chosen() const { return shape == Shape::head ? ctx.session.amp() : ctx.session.index (pid()); }
+    void choose (int i) { if (shape == Shape::head) ctx.session.setAmp (i); else ctx.session.set (pid(), (float) i); }
+
+    int choice, shown = -1;
     juce::String text;
     Shape shape;
+};
+
+/** The screen of Nyzyna Capture: which file plays, and the buttons that choose it. */
+class CaptureDisplay final : public juce::Component, public Live
+{
+public:
+    explicit CaptureDisplay (Context& c) : ctx (c)
+    {
+        setTitle ("Capture display");
+        previous.setTitle ("Previous Capture");
+        previous.setTooltip ("The file before this one in the same folder");
+        next.setTitle ("Next Capture");
+        next.setTooltip ("The file after this one in the same folder");
+        remove.setTitle ("Remove Capture");
+        remove.setTooltip ("Play without a file");
+        load.onClick = [this] { choose(); };
+        previous.onClick = [this] { step (-1); };
+        next.onClick = [this] { step (1); };
+        remove.onClick = [this] { ctx.session.clearCapture(); };
+        for (auto* b : { &previous, &next, &load, &remove })
+            addAndMakeVisible (b);
+        ctx.live.add (this);
+    }
+    ~CaptureDisplay() override { ctx.live.remove (this); }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (18, 0).withSizeKeepingCentre (getWidth() - 36, 34);
+        remove.setBounds (r.removeFromRight (34));
+        r.removeFromRight (6);
+        load.setBounds (r.removeFromRight (74));
+        r.removeFromRight (10);
+        next.setBounds (r.removeFromRight (34));
+        previous.setBounds (r.removeFromRight (34));
+    }
+
+    void tick() override
+    {
+        const auto& s = ctx.session;
+        const auto file = s.capture();
+        const CaptureText now (file, s.captureInfo(), s.on (Pid::cabOn), s.chain.capture.load() * (s.stereo() ? 2.0f : 1.0f));
+        if (now.title != text.title || now.details != text.details || now.warning != text.warning || getDescription().isEmpty())
+        {
+            text = now;
+            setDescription (juce::StringArray { text.title, text.details, text.warning }.joinIntoString ("\n").trim());
+            repaint();
+        }
+        remove.setVisible (! text.empty);
+        if (file.origin != origin || ++wait > 60) // looks at the disk
+        {
+            origin = file.origin;
+            wait = 0;
+            const bool can = s.canStepCapture();
+            previous.setEnabled (can);
+            next.setEnabled (can);
+        }
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat().withTrimmedLeft (24.0f).withRight ((float) previous.getX() - 14.0f);
+        const bool second = text.warning.isNotEmpty();
+        r = r.withSizeKeepingCentre (r.getWidth(), second ? 76.0f : 54.0f);
+        const auto line = [&] (const juce::String& t, float height, juce::Colour c, juce::Font f)
+        {
+            g.setColour (c);
+            g.setFont (f);
+            g.drawFittedText (t, r.removeFromTop (height).toNearestInt(), juce::Justification::centredLeft, 1, 0.85f);
+        };
+        line (text.title, 32.0f, text.empty || text.failed ? colour::dim : colour::ink, font (23.0f, Weight::semibold));
+        line (text.details, 22.0f, text.failed ? colour::clip : colour::dim, font (13.5f));
+        if (second)
+            line (text.warning, 22.0f, colour::lamp, font (13.5f, Weight::medium));
+    }
+
+private:
+    void choose()
+    {
+        const juce::File last (juce::File::isAbsolutePath (ctx.session.capture().origin) ? juce::File (ctx.session.capture().origin) : juce::File());
+        chooser = std::make_unique<juce::FileChooser> ("Load a .nam file", last.getParentDirectory().isDirectory() ? last : juce::File(), "*.nam");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe = SafePointer<CaptureDisplay> (this)] (const juce::FileChooser& f)
+        {
+            if (safe != nullptr && f.getResult() != juce::File())
+                safe->tell (safe->ctx.session.loadCapture (f.getResult()));
+        });
+    }
+    void step (int direction) { tell (ctx.session.stepCapture (direction)); }
+    void tell (const juce::String& error) { if (error.isNotEmpty()) ctx.notice (error); }
+
+    Context& ctx;
+    Button previous { {}, Icon::previous, Button::Look::plain }, next { {}, Icon::next, Button::Look::plain },
+           load { "Load", Icon::folder }, remove { {}, Icon::trash, Button::Look::plain };
+    CaptureText text { {}, {}, false, 0.0f };
+    juce::String origin { "?" };
+    int wait = 0;
+    std::unique_ptr<juce::FileChooser> chooser;
 };
 
 /** Live spectrum of the Split amp with its three bands; the handles change frequency and level. */
@@ -433,7 +543,7 @@ public:
     {
         setInterceptsMouseClicks (false, true);
         const auto at = [&] (const char* id) { return c.art.place (id, id).translated (0.0f, (float) -kStageTop); };
-        for (const char* id : { "amp300", "drive", "split" })
+        for (const char* id : { "amp300", "drive", "split", "capture" })
         {
             devices.push_back (std::make_unique<DeviceView> (c, id, at (id)));
             addChildComponent (*devices.back());
@@ -459,16 +569,16 @@ public:
             return findParam (("drive." + p).toRawUTF8());
         };
 
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < Chain::kAmps; ++i)
         {
-            const juce::String name = juce::StringArray { "300", "Drive", "Split" }[i];
-            ampTiles.push_back (std::make_unique<Tile> (c, Pid::ampSelect, i, "Nyzyna " + name, name, Tile::Shape::head));
+            const juce::String name = juce::StringArray { "300", "Drive", "Split", "Capture" }[i];
+            ampTiles.push_back (std::make_unique<Tile> (c, i == Chain::kCapture ? Pid::capOn : Pid::ampSelect, i, "Nyzyna " + name, name, Tile::Shape::head));
         }
         for (int i = 0; i < 2; ++i)
             cabTiles.push_back (std::make_unique<Tile> (c, Pid::cabType, i, u8 (i == 0 ? "2×10" : "8×10"), u8 (i == 0 ? "2×10" : "8×10"), Tile::Shape::cabinet));
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < Chain::kAmps; ++i)
         {
-            ampTiles[(size_t) i]->setBounds (kRig.getX() + i * 100, kRig.getY(), 94, 33);
+            ampTiles[(size_t) i]->setBounds (kRig.getX() + i * 75, kRig.getY(), 69, 33);
             addAndMakeVisible (*ampTiles[(size_t) i]);
         }
         for (int i = 0; i < 2; ++i)
@@ -477,6 +587,10 @@ public:
             addChildComponent (*cabTiles[(size_t) i]);
         }
 
+        const auto& screen = devices[Chain::kCapture]->art().raw["display"];
+        display.setBounds (screen["x"], screen["y"], screen["w"], screen["h"]);
+        display.setBounds (display.getBounds() + (devices[Chain::kCapture]->getPosition().toFloat() + devices[Chain::kCapture]->body().getPosition()).toInt());
+        addChildComponent (display);
         graph.setBounds (24, 12, 1152, 308);
         addChildComponent (graph);
         splitPower.setBounds (switchAt (kRig.getRight() + 28, kRig.getY() + 6, 110, 26));
@@ -498,15 +612,16 @@ public:
 
     void tick() override
     {
-        const int amp = ctx.session.index (Pid::ampSelect);
+        const int amp = ctx.session.amp();
         if (amp != shown)
         {
             shown = amp;
             repaint();
         }
         const bool two = amp == 1 && ! ctx.session.on (Pid::drvLink);
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < Chain::kAmps; ++i)
             devices[(size_t) i]->setVisible (i == amp);
+        display.setVisible (amp == Chain::kCapture);
         for (auto& t : cabTiles)
             t->setVisible (amp != 2);
         graph.setVisible (amp == 2);
@@ -518,8 +633,8 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        if (shown == 0)
-            drawFloor (g, 600.0f, (devices[0]->body() + devices[0]->getPosition().toFloat()).getBottom(), 680.0f);
+        if (shown == 0 || shown == Chain::kCapture)
+            drawFloor (g, 600.0f, (devices[(size_t) shown]->body() + devices[(size_t) shown]->getPosition().toFloat()).getBottom(), 680.0f);
         if (shown == 2) // Split has a cabinet of its own
         {
             const auto r = kRig.withTop (kRig.getBottom() - 25).toFloat();
@@ -531,7 +646,7 @@ public:
     }
 
 private:
-    /** The rig as it would stand on a stage: three heads to choose from, the cabinets under them. */
+    /** The rig as it would stand on a stage: four heads to choose from, the cabinets under them. */
     static inline const juce::Rectangle<int> kRig { (kWidth - 294) / 2, kStageHeight - 67, 294, 61 };
 
     Context& ctx;
@@ -539,12 +654,40 @@ private:
     std::vector<std::unique_ptr<DeviceView>> devices;
     std::vector<std::unique_ptr<Tile>> ampTiles, cabTiles;
     SplitGraph graph { ctx };
+    CaptureDisplay display { ctx };
     PillSwitch link, splitPower;
     Button clean { "Clean", {}, Button::Look::outline }, path { "Distortion", {}, Button::Look::outline };
     float warm = 0.0f;
 };
 
 } // namespace
+
+CaptureText::CaptureText (const Session::UserFile& file, const std::optional<AmpCapture::Info>& info, bool cabinetOn, float load)
+{
+    title = file.name;
+    if (file.stored.isEmpty())
+    {
+        empty = true;
+        title = "Load a .nam file";
+        details = "Or drop one into this window. It is the model of a real amp.";
+        return;
+    }
+    if (file.error.isNotEmpty() || ! info)
+    {
+        failed = true;
+        details = file.error;
+        return;
+    }
+    juce::StringArray facts { juce::String (info->sampleRate * 0.001, 1).replace (".0", "") + " kHz" }, warnings;
+    if (! info->knowsLevel)
+        facts.add ("No input level");
+    if (info->hasCabinet && cabinetOn)
+        warnings.add ("Cabinet already in capture");
+    if (load > 0.5f)
+        warnings.add ("Heavy model");
+    details = facts.joinIntoString (u8 ("  ·  "));
+    warning = warnings.joinIntoString (u8 ("  ·  "));
+}
 
 std::unique_ptr<juce::Component> makeBoardScreen (Context& c, const juce::String& name, juce::StringArray devices) { return std::make_unique<BoardScreen> (c, name, devices); }
 std::unique_ptr<juce::Component> makeAmpScreen (Context& c) { return std::make_unique<AmpScreen> (c); }

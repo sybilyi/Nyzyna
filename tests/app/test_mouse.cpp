@@ -81,10 +81,16 @@ TEST (mouse_on_the_amp)
         CHECK_MSG (! s.on (Pid::a300Power), size);
         hand.click (1024.0f, 540.0f);
         CHECK_MSG (s.on (Pid::a300Power), size);
-        hand.click (600.0f, 712.0f);
-        CHECK_MSG (s.index (Pid::ampSelect) == 1, size);
-        hand.click (500.0f, 712.0f);
-        CHECK_MSG (s.index (Pid::ampSelect) == 0, size);
+        const float tiles[] { 487.0f, 562.0f, 637.0f, 712.0f };
+        for (const int amp : { 1, 3, 2, 0 })
+        {
+            hand.click (tiles[amp], 712.0f);
+            CHECK_MSG (s.amp() == amp, size << ": " << amp);
+        }
+        hand.wheel (tiles[2], 712.0f, 0.3f);
+        CHECK_MSG (s.amp() == 1, size);
+        hand.wheel (tiles[2], 712.0f, -0.3f);
+        CHECK_MSG (s.amp() == 0, size);
     }
 }
 

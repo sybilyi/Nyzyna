@@ -1426,6 +1426,29 @@ def split_panel(dev, prints):
     return m
 
 
+def capture_head(dev, prints):
+    """Nyzyna Capture: covered case like the 300, but one anodised front with a window for the display."""
+    w, h = dev["size"]
+    d = dev["display"]
+    cover, (iw, ih, icx, icy) = covered_case(w, h, AMP_DEPTH, (36, 28, w - 36, h - 40), prints)
+    pz = -4.0
+    m = mat_anodised((0.024, 0.056, 0.098, 1), lin(CREAM), os.path.join(prints, "capture.png"), (0, 0, w, h), z=pz, crown=0.09, blast=0.06)
+    pw, ph = iw - 6, ih - 6
+    outer = [(rrect(pw + 2 * q, ph + 2 * q, 6 + q, icx, icy), z) for q, z in fillet([(0, pz - 9), (0, pz, 1.1), (-4, pz)], 9)]
+    dw, dh, dcx, dcy = d["w"], d["h"] / CT, d["x"] + d["w"] / 2, at(0, d["y"] + d["h"] / 2, pz)[1]
+    hole = [(rrect(dw + 2 * q, dh + 2 * q, 10 + q, dcx, dcy), z) for q, z in fillet([(5, pz), (0, pz, 1.8), (0, pz - 8)], 9)]
+    loft("front", outer + hole, m, cap_top=False)
+    # matt screen: a mirror here would lie over the text that the program writes on it
+    glass = mat_plain("glass", (0.0042, 0.0050, 0.0058, 1), 0.55, Specular_IOR_Level=0.12)
+    loft("display", [(rrect(dw + 6, dh + 6, 10, dcx, dcy), z) for z in (pz - 8, pz - 5.5)], glass, sharp=20)
+    sm = mat_steel("panel_screw", (0.50, 0.49, 0.47, 1), 0.17, 0.0, 0.15)
+    x0, x1, y0, y1 = icx - pw / 2, icx + pw / 2, 28 + 3, h - 40 - 3
+    for k, (x, y) in enumerate(((x0 + 14, y0 + 14), (x1 - 14, y0 + 14), (x0 + 14, y1 - 14), (x1 - 14, y1 - 14))):
+        s = screw(5.4, 0.5 + 1.3 * k, sm, 2.2, "hex")
+        s.location = at(x, y, pz)
+    return pz
+
+
 # ---- cabinets --------------------------------------------------------------------------------------
 
 def speaker(r, style):

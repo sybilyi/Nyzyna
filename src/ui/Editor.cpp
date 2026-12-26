@@ -654,11 +654,11 @@ public:
 
 // --- Window ----------------------------------------------------------------------------------------------------------
 
-class Editor::Root final : public juce::Component, private juce::ChangeListener
+class Editor::Root final : public juce::Component, public juce::FileDragAndDropTarget, private juce::ChangeListener
 {
 public:
     Root (Editor& e, Context& c)
-        : ctx (c), navigation (c, [&e] (int i) { e.showSection (i); }), header (c),
+        : ctx (c), editor (e), navigation (c, [&e] (int i) { e.showSection (i); }), header (c),
           bar (c, [&e] (int i) { e.setWindowSize (i); }, [&e] { return e.size; }, [&e] { return e.largestSize(); })
     {
         setOpaque (true);
@@ -698,6 +698,18 @@ public:
             ctx.endTyping();
     }
 
+    // A model for Nyzyna Capture may be dropped anywhere.
+    bool isInterestedInFileDrag (const juce::StringArray& files) override { return files.size() == 1 && files[0].endsWithIgnoreCase (".nam"); }
+    void fileDragEnter (const juce::StringArray&, int, int) override { notice.show ("Drop the file to play it with Nyzyna Capture"); }
+    void filesDropped (const juce::StringArray& files, int, int) override
+    {
+        if (const auto error = ctx.session.loadCapture (juce::File (files[0])); error.isNotEmpty())
+            return notice.show (error);
+        notice.setVisible (false);
+        close();
+        editor.showSection (1);
+    }
+
     void show (int index)
     {
         if (index == section)
@@ -734,6 +746,7 @@ public:
     }
 
     Context& ctx;
+    Editor& editor;
     Navigation navigation;
     Header header;
     BottomBar bar;

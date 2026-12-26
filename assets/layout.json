@@ -222,6 +222,20 @@
         { "param": "highLevel",   "type": "knob",    "sprite": "knob_split", "x": 1056, "y": 84, "size": 64, "label": "High Level" }
       ]
     },
+    "capture": {
+      "status": "done", "title": "Nyzyna Capture", "kind": "capture", "view": "standing",
+      "size": [900, 400], "margin": [60, 36, 80, 76],
+      "image": "img/capture.webp", "shadow": "img/capture_shadow.webp",
+      "name": { "x": 74, "y": 272, "size": 25 },
+      "display": { "x": 70, "y": 58, "w": 760, "h": 128 },
+      "controls": [
+        { "param": "input",     "type": "knob",    "sprite": "knob_split", "x": 424, "y": 272, "size": 64, "label": "Input" },
+        { "param": "output",    "type": "knob",    "sprite": "knob_split", "x": 536, "y": 272, "size": 64, "label": "Output" },
+        { "param": "normalize", "type": "toggle2", "sprite": "bat_s",      "x": 640, "y": 272, "size": 30, "states": [0, 2], "label": "Normalize" },
+        { "param": "power",     "type": "lamp",    "sprite": "jewel",      "x": 730, "y": 272, "size": 32, "states": [0, 1] },
+        { "param": "power",     "type": "toggle2", "sprite": "bat_s",      "x": 798, "y": 272, "size": 30, "states": [0, 2], "label": "Power" }
+      ]
+    },
     "cab210": {
       "status": "done", "title": "2x10", "kind": "cab", "view": "standing", "handle": true, "cone": "paper", "depth": 60, "recess": [22, 22, 398, 375],
       "size": [420, 420], "margin": [60, 36, 80, 76], "micScale": 1.0,
@@ -269,6 +283,7 @@
     "amp300": [ { "device": "amp300", "x": 80,  "y": 220 } ],
     "drive":  [ { "device": "drive",  "x": 220, "y": 212 } ],
     "split":  [ { "device": "split",  "x": 24,  "y": 516 } ],
+    "capture": [ { "device": "capture", "x": 150, "y": 236 } ],
     "cab210":   [ { "device": "cab210",   "x": 390, "y": 212 } ],
     "cab810":   [ { "device": "cab810",   "x": 478, "y": 212 } ],
     "cabsplit": [ { "device": "cabsplit", "x": 390, "y": 212 } ],

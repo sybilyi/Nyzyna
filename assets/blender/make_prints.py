@@ -471,12 +471,34 @@ def print_split(did, dev):
     print("print", did, rgb.shape)
 
 
+def print_capture(did, dev):
+    """R = lettering, G = thin contour lines between the display and the controls."""
+    print_corner()
+    w, h = dev["size"]
+    S = Sheet(0, 0, w, h, 6)
+    print_controls(S, dev, 6.0, 13.5, drop=45.0)
+    n, d = dev["name"], dev["display"]
+    a, b = dev["title"].split(" ")
+    x = n["x"] + S.text(a, n["x"], n["y"], n["size"], "Unbounded", 620, 0.0, align="l", free=5) + 9
+    S.text(b, x, n["y"], n["size"], "Unbounded", 300, 0.02, align="l", free=5)
+    S.keep_box(d["x"] - 7, d["y"] - 7, d["w"] + 14, d["h"] + 14, 12)
+    t = S.X / w * 2 * math.pi
+    mid = d["y"] + d["h"] + 26 + 3.0 * np.sin(2.3 * t + 0.8) + 1.8 * np.sin(5.1 * t) + 3 * nz.smooth_noise(S.X.shape, 80 * S.ppu, 91, 2)
+    v = S.Y - mid
+    g = nz.line_mask(v, S.ppu, 0.85, step=5.6) * (np.abs(v) < 12.0)
+    g *= np.clip(S.clear * S.ppu, 0, 1) * (np.abs(S.X - w / 2) < d["w"] / 2)
+    g = drop_fragments(g, 0.85, S.ppu, 40.0)
+    rgb = np.dstack([np.asarray(S.ink), (g * 255).astype(np.uint8), np.zeros(S.X.shape, np.uint8)])
+    Image.fromarray(rgb).save(os.path.join(nz.PRINTS, did + ".png"), compress_level=3)
+    print("print", did, rgb.shape)
+
+
 def main(names):
     L = nz.load_layout()["devices"]
     for did in names or [k for k, v in L.items()]:
         dev = L[did]
         nz.set_view(dev.get("view", "floor"))
-        {"pedal": print_pedal, "amp300": print_amp300, "drive": print_drive, "rack": print_split, "cab": lambda *a: print_corner()}[dev["kind"]](did, dev)
+        {"pedal": print_pedal, "amp300": print_amp300, "drive": print_drive, "rack": print_split, "capture": print_capture, "cab": lambda *a: print_corner()}[dev["kind"]](did, dev)
 
 
 if __name__ == "__main__":

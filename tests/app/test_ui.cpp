@@ -1,5 +1,6 @@
 #include "App.h"
 #include "../harness/Signal.h"
+#include "../harness/Capture.h"
 #include "../../src/app/AudioHost.h"
 
 using namespace nyz;
@@ -47,18 +48,18 @@ TEST (screens)
     Window w (app);
     w.editor->setWindowSize (2);
     w.frames (3);
-    for (int amp = 0; amp < 3; ++amp)
+    for (int amp = 0; amp < Chain::kAmps; ++amp)
     {
-        app.session.set (Pid::ampSelect, (float) amp);
+        app.session.setAmp (amp);
         for (int i = 0; i < 5; ++i)
         {
-            if (amp > 0 && (i == 0 || i == 4 || (amp == 1 && i == 3)))
+            if (amp > 0 && (i == 0 || i == 4 || (amp == 1 && i == 3) || (amp == Chain::kCapture && i != 1)))
                 continue;
             CHECK_MSG (press (*w.editor, sections[i]), i);
             if (amp == 1 && i == 2)
                 app.session.set (Pid::cabType, 1.0f);
             w.frames (3);
-            w.save (amp == 0 ? files[i] : juce::String (amp == 1 ? "drive" : "split") + "_" + juce::String (files[i]).retainCharacters ("abcdefghijklmnopqrstuvwxyz"));
+            w.save (amp == 0 ? files[i] : juce::String (amp == 1 ? "drive" : amp == 2 ? "split" : "capture") + "_" + juce::String (files[i]).retainCharacters ("abcdefghijklmnopqrstuvwxyz"));
         }
     }
 }
@@ -104,6 +105,82 @@ TEST (screens_lit)
         w.frames (1);
     }
     w.save ("lit_split");
+}
+
+TEST (capture_panel)
+{
+    App app;
+    Window w (app);
+    w.editor->setWindowSize (2);
+    auto& s = app.session;
+    w.editor->showSection (1);
+    CHECK (find (*w.editor, "Capture display") == nullptr && find (*w.editor, "Load") == nullptr); // they belong to the fourth amp only
+    s.setAmp (Chain::kCapture);
+    w.frames (3);
+    auto* display = find (*w.editor, "Capture display");
+    CHECK (display != nullptr);
+    if (display == nullptr)
+        return;
+    const auto says = [&] (const char* text) { w.frames (2); return display->getDescription().contains (text); };
+    const auto button = [&] (const char* name) { return dynamic_cast<juce::Button*> (find (*w.editor, name)); };
+    CHECK (says ("Load a .nam file"));
+    CHECK (button ("Load") != nullptr && button ("Remove Capture") == nullptr && ! button ("Next Capture")->isEnabled());
+
+    // three files in one folder; the second one says nothing about its level and has a cabinet
+    const auto folder = Settings::folder().getChildFile ("models");
+    CHECK (folder.createDirectory());
+    const auto text = juce::String (examples::fileText (examples::path ("wavenet")));
+    CHECK (folder.getChildFile ("1 Old Tube Head.nam").replaceWithText (text));
+    auto other = juce::JSON::parse (text);
+    if (auto* meta = other["metadata"].getDynamicObject())
+    {
+        meta->removeProperty ("input_level_dbu");
+        meta->setProperty ("gear_type", "amp_cab");
+    }
+    CHECK (folder.getChildFile ("2 Stack.nam").replaceWithText (juce::JSON::toString (other)));
+    CHECK (folder.getChildFile ("3 broken.nam").replaceWithText ("{}"));
+
+    auto* window = dynamic_cast<juce::FileDragAndDropTarget*> (w.editor->getChildComponent (0));
+    CHECK (window != nullptr);
+    if (window == nullptr)
+        return;
+    const auto path = [&] (const char* name) { return folder.getChildFile (name).getFullPathName(); };
+    CHECK (window->isInterestedInFileDrag ({ path ("2 Stack.nam") }) && ! window->isInterestedInFileDrag ({ "song.wav" }));
+    s.setAmp (0);
+    w.editor->showSection (3);
+    window->filesDropped ({ path ("3 broken.nam") }, 5, 5); // refused: nothing changes
+    CHECK (s.amp() == 0 && s.capture().stored.isEmpty());
+    window->filesDropped ({ path ("1 Old Tube Head.nam") }, 5, 5);
+    CHECK (s.amp() == Chain::kCapture);
+    w.frames (3);
+    display = find (*w.editor, "Capture display");
+    CHECK (display != nullptr);
+    if (display == nullptr)
+        return;
+    CHECK (says ("1 Old Tube Head") && says ("48 kHz") && ! says ("No input level") && ! says ("Cabinet"));
+    w.save ("capture_loaded");
+
+    CHECK (press (*w.editor, "Next Capture"));
+    CHECK (says ("2 Stack") && says ("No input level") && says ("Cabinet already in capture"));
+    w.save ("capture_hints");
+    s.set (Pid::cabOn, 0.0f);
+    CHECK (! says ("Cabinet already in capture"));
+    CHECK (press (*w.editor, "Next Capture")); // passes over the broken one
+    CHECK (says ("1 Old Tube Head"));
+    CHECK (press (*w.editor, "Previous Capture") && says ("2 Stack"));
+
+    // a project whose file is gone
+    juce::MemoryBlock project;
+    app.processor.getStateInformation (project);
+    CHECK (Session::captureFolder().deleteRecursively());
+    app.processor.setStateInformation (project.getData(), (int) project.getSize());
+    CHECK (says ("2 Stack") && says ("NAM file not found"));
+    w.save ("capture_missing");
+    CHECK (press (*w.editor, "Remove Capture") && says ("Load a .nam file"));
+
+    const AmpCapture::Info info;
+    CHECK (ui::CaptureText ({ "A", "a.nam", {}, {} }, info, true, 0.6f).warning == "Heavy model");
+    CHECK (ui::CaptureText ({ "A", "a.nam", {}, {} }, info, true, 0.2f).warning.isEmpty());
 }
 
 TEST (panels)
@@ -236,10 +313,10 @@ TEST (every_control_has_a_name)
             check (*k);
         }
     };
-    for (int amp = 0; amp < 3; ++amp)
+    for (int amp = 0; amp < Chain::kAmps; ++amp)
         for (int i = 0; i < 5; ++i)
         {
-            app.session.set (Pid::ampSelect, (float) amp);
+            app.session.setAmp (amp);
             w.editor->showSection (i);
             w.frames (2);
             check (*w.editor);
@@ -424,10 +501,10 @@ TEST (marks_are_not_cut_off)
             check (*k);
         }
     };
-    for (int amp = 0; amp < 3; ++amp)
+    for (int amp = 0; amp < Chain::kAmps; ++amp)
         for (int i = 0; i < 5; ++i)
         {
-            app.session.set (Pid::ampSelect, (float) amp);
+            app.session.setAmp (amp);
             w.editor->showSection (i);
             w.frames (2);
             check (*w.editor);

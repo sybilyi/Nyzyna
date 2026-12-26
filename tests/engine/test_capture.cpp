@@ -448,6 +448,30 @@ TEST (capture_falls_silent_instead_of_exploding)
     CHECK (sig::peak (y) <= 64.0);
 }
 
+// The interface reads a file while the background thread builds the one before it, and a host may hold many plug-ins.
+TEST (capture_reads_and_builds_side_by_side)
+{
+    std::atomic<int> good { 0 };
+    std::vector<std::thread> all;
+    for (int t = 0; t < 6; ++t)
+        all.emplace_back ([&good, t]
+        {
+            for (int k = 0; k < 6; ++k)
+            {
+                const auto file = examples::fileText (examples::path ((t + k) % 3 == 0 ? "A2" : (t + k) % 3 == 1 ? "wavenet_a1_standard" : "lstm"));
+                std::string error;
+                const auto m = AmpCapture::read (file.data(), file.size(), error);
+                AmpCapture amp;
+                amp.setModel (m);
+                amp.prepare ({ 48000.0, 128 });
+                good += m != nullptr && amp.load() > 0.0f;
+            }
+        });
+    for (auto& t : all)
+        t.join();
+    CHECK (good == 36);
+}
+
 TEST (capture_starts_while_the_sound_card_runs)
 {
     // The real arrangement: one thread plays, one builds, one chooses files.
