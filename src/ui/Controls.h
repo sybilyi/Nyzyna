@@ -122,6 +122,8 @@ private:
     Art::Control spec;
 };
 
+/** A foot switch acts when it is pressed. A toggle goes to its next position with every click, to the one of a text beside it
+    with a click on that, and follows the mouse when it is pulled up or down. */
 class SpriteSwitch final : public Control
 {
 public:
@@ -132,14 +134,17 @@ public:
     void paint (juce::Graphics&) override;
     void tick() override;
     void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     bool keyPressed (const juce::KeyPress&) override;
     std::function<void()> onPress;
 private:
-    void step (int direction);
+    void step();
     Art::Control spec;
     juce::Point<float> anchor;
-    bool down = false, button;
+    juce::Rectangle<float> metal, marks, name; // of a toggle, from its anchor: where a click counts
+    float start = 0.0f;                        // value before the lever was pulled
+    bool down = false, pulled = false, button, toggle;
 };
 
 /** Flat knob of the header and side panels: disc, pointer and a ring whose ticks point inwards. Draws its value below. */

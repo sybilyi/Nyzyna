@@ -38,6 +38,7 @@ amp > cabinet > equaliser > Doubler > Chorus > Delay > Reverb > Output > metrono
 - **Presets:** eight factory sounds, own ones; save, save as, delete, import, export, previous and next, search, tags, favourites.
   The list follows the folder while it is open. `⋮`: open the presets folder, choose another one.
 - **Knobs:** drag, Shift for fine steps, mouse wheel, arrow keys, double click for the default; right click: enter a value, lock, MIDI Learn.
+- **Toggles:** every click goes to the next position, a click on a text beside the lever to that one; the lever can be pulled.
 - **History:** undo, redo, a list of steps to jump to. Ctrl+Z, Ctrl+Y, Ctrl+S.
 - **Tuner:** 26 tunings for 4, 5 and 6 strings down to F♯0, or Chromatic; cents or hertz; reference 420 to 460 Hz; Mute; Live tuner in the bottom bar.
 - **Metronome** (program only): 40 to 240 BPM, Tap, volume, 21 time signatures from 2/4 to 13/4 and 3/8 to 12/8 with groupings, five sounds.

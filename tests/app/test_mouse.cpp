@@ -94,6 +94,125 @@ TEST (mouse_on_the_amp)
     }
 }
 
+// The toggles of Nyzyna Drive: every click moves the lever, a click on a text sets what it says, and the lever can be pulled.
+TEST (toggles_are_easy_to_switch)
+{
+    App app;
+    Hand hand (app, 8);
+    auto& s = app.session;
+    s.setAmp (1);
+    for (const int size : { 2, 0, 4 })
+    {
+        hand.editor->setWindowSize (size);
+        hand.editor->showSection (1);
+        frames (*hand.editor, 3);
+
+        struct Toggle { int pid; float x, y; };
+        for (const auto& t : { Toggle { Pid::drvAttack, 786.0f, 296.0f }, { Pid::drvGrunt, 888.0f, 296.0f }, { Pid::drvLoMidsFreq, 786.0f, 454.0f }, { Pid::drvHiMidsFreq, 888.0f, 454.0f } })
+        {
+            if (size != 2 && t.pid != Pid::drvAttack)
+                continue;
+            const auto where = [&] { return std::string (kParams[(size_t) t.pid].id) + ", size " + std::to_string (size); };
+            // Anywhere on the metal and close to it: three clicks at one spot go through all three positions.
+            for (const auto& [dx, dy] : std::initializer_list<std::pair<float, float>> { { -21.0f, -24.0f }, { 14.0f, -24.0f }, { 0.0f, -12.0f }, { 0.0f, 3.0f }, { -21.0f, 24.0f }, { 14.0f, 24.0f } })
+            {
+                std::set<int> seen;
+                for (int i = 0; i < 3; ++i)
+                {
+                    hand.click (t.x + dx, t.y + dy);
+                    seen.insert (s.index (t.pid));
+                }
+                CHECK_MSG (seen.size() == 3, where() << ", at " << dx << " " << dy << ": " << seen.size() << " positions");
+            }
+            for (const int wanted : { 2, 0, 1, 0, 2, 1 }) // the texts, top one = 2
+            {
+                hand.click (t.x + 32.0f, t.y + 13.0f - 15.0f * (float) wanted);
+                CHECK_MSG (s.index (t.pid) == wanted, where() << ", text " << wanted << ": " << s.index (t.pid));
+            }
+            const int old = s.index (t.pid);
+            hand.click (t.x, t.y + 45.0f); // its name
+            CHECK_MSG (s.index (t.pid) != old, where() << ", name");
+
+            s.set (t.pid, 0.0f);
+            hand.drag (t.x, t.y, -12.0f);
+            CHECK_MSG (s.index (t.pid) == 1, where() << ", pulled up a little: " << s.index (t.pid));
+            hand.drag (t.x, t.y, 60.0f);
+            CHECK_MSG (s.index (t.pid) == 0, where() << ", pulled down: " << s.index (t.pid));
+            hand.drag (t.x, t.y, -60.0f); // ends far away from the toggle
+            CHECK_MSG (s.index (t.pid) == 2, where() << ", pulled up: " << s.index (t.pid));
+            for (const int before : { 0, 1, 0 })
+            {
+                s.undo();
+                CHECK_MSG (s.index (t.pid) == before, where() << ", one pull is one step to undo, " << before << ": " << s.index (t.pid));
+            }
+        }
+
+        constexpr float x = 740.0f, y = 574.0f; // Character
+        for (const float dy : { -24.0f, 0.0f, 24.0f })
+            for (int i = 0; i < 2; ++i)
+            {
+                const bool old = s.on (Pid::drvCharacter);
+                hand.click (x, y + dy);
+                CHECK_MSG (s.on (Pid::drvCharacter) != old, size << ", Character at " << dy);
+            }
+        for (const bool modern : { false, false, true, true })
+        {
+            hand.click (x + 40.0f, modern ? y - 14.5f : y + 10.5f);
+            CHECK_MSG (s.on (Pid::drvCharacter) == modern, size << ", Character, text " << modern);
+        }
+        hand.drag (x, y, 30.0f);
+        CHECK_MSG (! s.on (Pid::drvCharacter), size);
+        hand.drag (x, y, -30.0f);
+        CHECK_MSG (s.on (Pid::drvCharacter), size);
+        hand.time += 1000;
+        hand.send (x, y, juce::ModifierKeys::leftButtonModifier); // a flick so fast that only its end is reported
+        hand.send (x, y + 30.0f, {});
+        CHECK_MSG (! s.on (Pid::drvCharacter), size);
+    }
+}
+
+// The larger area of a toggle must not take clicks that are meant for a neighbour.
+TEST (areas_of_controls_do_not_overlap)
+{
+    App app;
+    Hand hand (app, 9);
+    int toggles = 0;
+    std::function<void (juce::Component&)> check = [&] (juce::Component& c)
+    {
+        for (auto* k : c.getChildren())
+            if (k->isVisible())
+                check (*k);
+        if (dynamic_cast<ui::DeviceView*> (&c) == nullptr)
+            return;
+        for (auto* a : c.getChildren())
+        {
+            if (dynamic_cast<ui::SpriteSwitch*> (a) == nullptr || ! a->isVisible())
+                continue;
+            ++toggles;
+            for (auto* b : c.getChildren())
+            {
+                if (a == b || ! b->isVisible())
+                    continue;
+                int both = 0;
+                const auto shared = a->getBounds().getIntersection (b->getBounds());
+                for (int y = shared.getY(); y < shared.getBottom(); ++y)
+                    for (int x = shared.getX(); x < shared.getRight(); ++x)
+                        both += a->hitTest (x - a->getX(), y - a->getY()) && b->hitTest (x - b->getX(), y - b->getY());
+                CHECK_MSG (both == 0, a->getTitle() << " and " << b->getTitle() << ": " << both);
+            }
+        }
+    };
+    for (int amp = 0; amp < Chain::kAmps; ++amp)
+        for (int i = 0; i < 5; ++i)
+        {
+            app.session.setAmp (amp);
+            hand.editor->showSection (i);
+            frames (*hand.editor, 2);
+            check (*hand.editor);
+        }
+    CHECK_MSG (toggles > 20, toggles);
+}
+
 TEST (mouse_on_the_pedals)
 {
     App app;

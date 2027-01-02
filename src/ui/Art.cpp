@@ -190,6 +190,10 @@ Art::Art() : pool (juce::ThreadPoolOptions().withThreadName ("Nyzyna pictures").
                     k.pos = { (float) c["x"], (float) c["y"] };
                     k.size = c["size"];
                     k.travel = c["travel"];
+                    k.labelDy = c.getProperty ("labelDy", k.labelDy);
+                    if (auto* marks = c["marks"].getArray())
+                        for (auto& text : *marks)
+                            k.marks.add (text.toString());
                     if (auto* states = c["states"].getArray())
                         for (auto& s : *states)
                             k.states.push_back (s);

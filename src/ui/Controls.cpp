@@ -314,14 +314,41 @@ void SpriteFader::paint (juce::Graphics& g)
     paintMarks (g, juce::Rectangle<float> (spec.size + 6.0f, spec.size + 2.0f).withCentre (cap), 4.0f);
 }
 
-SpriteSwitch::SpriteSwitch (Context& c, int pid, const Art::Control& s) : Control (c, pid), spec (s), button (pid < 0)
+SpriteSwitch::SpriteSwitch (Context& c, int pid, const Art::Control& s)
+    : Control (c, pid), spec (s), button (pid < 0), toggle (pid >= 0 && s.type != "foot")
 {
     if (button)
         setTitle (s.label);
 }
 
-void SpriteSwitch::place (juce::Point<float> at) { setBounds (boundsAt (ctx.art, spec, at, anchor)); }
-bool SpriteSwitch::hitTest (int x, int y) { return anchor.getDistanceFrom ({ (float) x, (float) y }) < juce::jmax (15.0f, 0.72f * spec.size); }
+void SpriteSwitch::place (juce::Point<float> at)
+{
+    auto area = boundsAt (ctx.art, spec, at, anchor);
+    if (toggle)
+    {
+        metal = { -24.0f, -27.0f, 48.0f, 54.0f };
+        if (! spec.marks.isEmpty()) // printed 22 units right of the centre
+        {
+            float width = 0.0f;
+            for (auto& m : spec.marks)
+                width = juce::jmax (width, textWidth (font (12.0f, Weight::semibold), m));
+            marks = metal.withX (19.0f).withWidth (width + 3.0f); // no further: the foot switch of the Digital Wah is near
+            metal.setRight (marks.getX());
+        }
+        if (spec.label.isNotEmpty())
+            name = juce::Rectangle<float> (textWidth (font (13.5f, Weight::semibold), spec.label.toUpperCase()) + 8.0f, spec.labelDy + 10.0f - metal.getBottom())
+                       .withCentre ({ 0.0f, 0.5f * (metal.getBottom() + spec.labelDy + 10.0f) });
+        area = area.getUnion ((metal.getUnion (marks).getUnion (name) + at).getSmallestIntegerContainer());
+        anchor = at - area.getPosition().toFloat();
+    }
+    setBounds (area);
+}
+
+bool SpriteSwitch::hitTest (int x, int y)
+{
+    const auto p = juce::Point<int> (x, y).toFloat() - anchor;
+    return toggle ? metal.contains (p) || marks.contains (p) || name.contains (p) : p.getDistanceFromOrigin() < 0.72f * spec.size;
+}
 
 void SpriteSwitch::tick()
 {
@@ -329,7 +356,7 @@ void SpriteSwitch::tick()
         Control::tick();
 }
 
-void SpriteSwitch::step (int direction)
+void SpriteSwitch::step()
 {
     if (button)
     {
@@ -340,7 +367,7 @@ void SpriteSwitch::step (int direction)
     if (info().isSwitch())
         ctx.session.toggle (pid());
     else
-        ctx.session.set (pid(), info().legal (value() + (float) direction));
+        ctx.session.set (pid(), value() < info().max ? info().legal (value() + 1.0f) : info().min);
 }
 
 void SpriteSwitch::mouseDown (const juce::MouseEvent& e)
@@ -352,25 +379,52 @@ void SpriteSwitch::mouseDown (const juce::MouseEvent& e)
         return;
     }
     down = true;
+    pulled = false;
     repaint();
-    if (button || spec.type == "foot")
-        step (1); // on press, as with a real pedal
+    if (! toggle)
+        step(); // on press, as with a real pedal
+}
+
+void SpriteSwitch::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! down || ! toggle)
+        return;
+    const float up = e.mouseDownPosition.y - e.position.y;
+    const float steps = std::floor ((std::abs (up) + 6.0f) / 16.0f); // the first one after 10 units
+    if (steps == 0.0f && ! pulled)
+        return;
+    if (! std::exchange (pulled, true))
+    {
+        start = value();
+        ctx.session.begin (pid());
+    }
+    ctx.session.drag (pid(), info().legal (start + (up > 0.0f ? steps : -steps)));
 }
 
 void SpriteSwitch::mouseUp (const juce::MouseEvent& e)
 {
+    mouseDrag (e); // where the button is let go counts, however fast the move was
     if (! std::exchange (down, false))
         return;
     repaint();
-    if (! button && spec.type != "foot" && contains (e.getPosition()))
-        step (e.position.y < anchor.y ? 1 : -1); // the upper half pushes the lever up
+    if (pulled)
+        ctx.session.end (pid());
+    else if (toggle && contains (e.getPosition()))
+    {
+        const auto p = e.position - anchor;
+        const int last = spec.marks.size() - 1;
+        if (marks.contains (p)) // lines of text around y = -2, 15 units apart or 25 if there are two
+            ctx.session.set (pid(), (float) juce::jlimit (0, last, juce::roundToInt (0.5f * (float) last - (p.y + 2.0f) / (last > 1 ? 15.0f : 25.0f))));
+        else
+            step();
+    }
 }
 
 bool SpriteSwitch::keyPressed (const juce::KeyPress& k)
 {
     if (button && (k.isKeyCode (juce::KeyPress::returnKey) || k.isKeyCode (juce::KeyPress::spaceKey)))
     {
-        step (1);
+        step();
         return true;
     }
     return ! button && Control::keyPressed (k);

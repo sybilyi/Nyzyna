@@ -26,6 +26,7 @@ PLUG-IN
 EVERYDAY USE
   Turn a knob           drag up or down; Shift = fine; mouse wheel; Tab and arrow keys
   Back to the default   double-click
+  Toggles               click for the next position, click a text beside one for that position
   Exact value, lock,    right-click a knob
   MIDI Learn
   Undo / redo / save    Ctrl+Z / Ctrl+Y / Ctrl+S

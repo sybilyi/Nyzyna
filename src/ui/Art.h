@@ -20,8 +20,9 @@ public:
     {
         juce::String param, type, sprite, label;
         juce::Point<float> pos;
-        float size = 0.0f, travel = 0.0f;
+        float size = 0.0f, travel = 0.0f, labelDy = 45.0f; // labelDy: how far below a toggle its name is printed
         std::vector<int> states;
+        juce::StringArray marks;              // texts printed beside a toggle, one per position, the first one below
     };
     struct Speaker { juce::Point<float> centre; float radius; };
     struct Device
